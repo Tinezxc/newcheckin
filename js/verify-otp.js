@@ -3,16 +3,20 @@
    CMDI / HAVEN - COMBINED OTP VERIFICATION
 
    REGISTRATION:
-   Google Form token flow (unchanged)
-   OR
-   Direct System Registration
-   -> Supabase Email OTP
-   -> Confirm Email + Finalize Client Registration
+   Google Form
+   -> Registration Link
+   -> Lookup
+   -> Send OTP
+   -> Verify OTP
+   -> Create Password
    -> Login Page
 
    LOGIN:
    Email + Password
-   -> Correct Dashboard (no login OTP)
+   -> Login OTP
+   -> Verify Login OTP
+   -> Authenticated Session
+   -> Correct Dashboard
    ========================================================== */
 
 (function () {
@@ -1044,7 +1048,7 @@
 
         sessionStorage.removeItem(LEGACY_EMAIL_KEY);
 
-        // Sign out so the client can use normal email + password login (no login OTP).
+        // Sign out so the client follows the normal Login + Login OTP flow.
         const { error: signOutError } = await db.auth.signOut();
         if (signOutError) {
             console.warn('Could not sign out after direct registration:', signOutError);
@@ -1232,7 +1236,7 @@
             if (updateError) throw updateError;
 
             // Registration is complete.
-            // Sign out so the client must use normal email + password login (no login OTP).
+            // Sign out so the client must use normal Login + Login OTP.
             const { error: signOutError } = await db.auth.signOut();
 
             if (signOutError) {
@@ -1382,21 +1386,17 @@
             return;
         }
 
-        // Older login-OTP links are retired. All normal logins now happen
-        // directly on index.html with email + password.
+        // PRIORITY 2: Login OTP.
         const flow = new URLSearchParams(
             window.location.search
         ).get('flow');
 
         if (flow === 'login') {
-            sessionStorage.removeItem(LOGIN_CHALLENGE_KEY);
-            sessionStorage.removeItem(LOGIN_EMAIL_KEY);
-            sessionStorage.removeItem(LOGIN_NEXT_KEY);
-            window.location.replace('index.html');
+            startLoginFlow();
             return;
         }
 
-        // PRIORITY 2: Existing direct system sign-up flow.
+        // PRIORITY 3: Existing sign-up flow.
         const legacyEmail = sessionStorage.getItem(
             LEGACY_EMAIL_KEY
         );
