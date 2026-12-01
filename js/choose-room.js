@@ -4,7 +4,7 @@
 
    Requires:
      - window.supabaseClient from js/supabase-client.js
-     - Supabase RPC: get_room_availability_v2
+     - Supabase RPC: get_room_availability
      - Edge Function: dynamic-responder
 
    Important behavior:
@@ -220,7 +220,7 @@
 
         const freeBeds = Math.max(
             0,
-            Number(selectedRoom.capacity) - getRoomUsedBeds(selectedRoom)
+            Number(selectedRoom.capacity) - Number(selectedRoom.occupants)
         );
 
         const state = getRoomState(selectedRoom);
@@ -605,7 +605,7 @@
         }
 
         const groupSize = emails.length + 1;
-        const freeBeds = Number(selectedRoom.capacity) - getRoomUsedBeds(selectedRoom);
+        const freeBeds = Number(selectedRoom.capacity) - Number(selectedRoom.occupants);
 
         if (groupSize > Number(selectedRoom.capacity)) {
             return {
@@ -705,27 +705,13 @@
        ROOM AVAILABILITY AND RENDERING
        ---------------------------------------------------------- */
 
-    function getRoomOccupants(room) {
-        return Math.max(0, Number(room?.occupants) || 0);
-    }
-
-    function getRoomReservedBeds(room) {
-        return Math.max(0, Number(room?.reserved_beds) || 0);
-    }
-
-    function getRoomUsedBeds(room) {
-        return getRoomOccupants(room) + getRoomReservedBeds(room);
-    }
-
     function getRoomState(room) {
         if (!isSupportedRoom(room)) {
             return { label: 'Floor unavailable', cls: 'status-full', selectable: false };
         }
 
-        const occupants = getRoomOccupants(room);
-        const reservedBeds = getRoomReservedBeds(room);
-        const usedBeds = occupants + reservedBeds;
-        const capacity = Math.max(0, Number(room.capacity || 0));
+        const taken = Number(room.occupants || 0);
+        const capacity = Number(room.capacity || 0);
         const roomGender = room.room_gender;
         const isMine = pendingRoom && String(room.room_number) === String(pendingRoom);
 
@@ -733,19 +719,15 @@
             return { label: 'Your request', cls: 'status-available', selectable: false };
         }
 
-        if (usedBeds >= capacity) {
-            return {
-                label: reservedBeds > 0 && occupants < capacity ? 'Fully reserved' : 'Full',
-                cls: 'status-full',
-                selectable: false
-            };
+        if (taken >= capacity) {
+            return { label: 'Full', cls: 'status-full', selectable: false };
         }
 
         if (!myGender) {
             return { label: 'Set sex first', cls: 'status-full', selectable: false };
         }
 
-        if (usedBeds > 0 && roomGender && roomGender !== myGender) {
+        if (taken > 0 && roomGender && roomGender !== myGender) {
             return {
                 label: `${GENDER_LABEL[roomGender] || 'Other'} only`,
                 cls: roomGender === 'male' ? 'status-men' : 'status-women',
@@ -753,18 +735,10 @@
             };
         }
 
-        if (occupants > 0 && roomGender) {
+        if (taken > 0 && roomGender) {
             return {
                 label: `Available · ${GENDER_LABEL[roomGender] || 'Shared'} only`,
                 cls: roomGender === 'male' ? 'status-men' : 'status-women',
-                selectable: true
-            };
-        }
-
-        if (reservedBeds > 0) {
-            return {
-                label: `Available · ${reservedBeds} bed(s) reserved`,
-                cls: 'status-available',
                 selectable: true
             };
         }
@@ -777,26 +751,11 @@
         wrap.className = 'room-beds';
 
         const capacity = Math.max(0, Math.min(20, Number(room.capacity) || 0));
-        const occupants = getRoomOccupants(room);
-        const reservedBeds = getRoomReservedBeds(room);
+        const occupants = Math.max(0, Number(room.occupants) || 0);
 
         for (let i = 0; i < capacity; i++) {
             const dot = document.createElement('span');
-            dot.className = 'bed-dot';
-
-            if (i < occupants) {
-                dot.classList.add('taken');
-                dot.title = 'Checked in';
-                dot.setAttribute('aria-label', 'Checked-in bed');
-            } else if (i < occupants + reservedBeds) {
-                dot.classList.add('reserved');
-                dot.title = 'Reserved, not checked in';
-                dot.setAttribute('aria-label', 'Reserved bed, not checked in');
-            } else {
-                dot.title = 'Available';
-                dot.setAttribute('aria-label', 'Available bed');
-            }
-
+            dot.className = 'bed-dot' + (i < occupants ? ' taken' : '');
             wrap.appendChild(dot);
         }
 
@@ -832,7 +791,7 @@
 
             list.forEach(room => {
                 const state = getRoomState(room);
-                const free = Math.max(0, Number(room.capacity) - getRoomUsedBeds(room));
+                const free = Math.max(0, Number(room.capacity) - Number(room.occupants));
 
                 const card = document.createElement('button');
                 card.type = 'button';
@@ -887,7 +846,7 @@
         confirmBtn.disabled = true;
         skeleton.show(roomGrid, { count: 6, type: 'cards' });
 
-        const { data: rooms, error } = await db.rpc('get_room_availability_v2');
+        const { data: rooms, error } = await db.rpc('get_room_availability');
 
         skeleton.hide(roomGrid);
         roomGrid.replaceChildren();
@@ -918,7 +877,7 @@
         if (error) {
             let message = 'Could not load rooms: ' + error.message;
             if (/function|schema cache|does not exist/i.test(error.message)) {
-                message += ' — check that get_room_availability_v2() is installed in Supabase.';
+                message += ' — check that get_room_availability() is installed in Supabase.';
             }
             renderInlineNotice(message, 'error');
             return;
