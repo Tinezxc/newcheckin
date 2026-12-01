@@ -1,0 +1,10 @@
+/* Add after CSS/choose-room.css in choose-room.html. */
+.bed-dot.reserved {
+    background: #c28a24;
+    box-shadow: 0 0 0 1px rgba(122, 82, 16, .16);
+}
+
+.status-reserved {
+    background: #fff0cf;
+    color: #7a5510;
+}
