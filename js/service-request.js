@@ -2,6 +2,11 @@
 (() => {
   'use strict';
 
+<<<<<<< HEAD
+  const db = window.supabaseClient;
+  const $ = (id) => document.getElementById(id);
+
+=======
   // ==========================================
   // CMDI CLIENT SERVICE REQUEST
   // Compatible with the supplied service-request.html
@@ -12,6 +17,7 @@
   const $ = (id) => document.getElementById(id);
 
   // HTML ELEMENTS
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
   const form = $('serviceRequestForm');
   const messageEl = $('pageMessage');
   const historyEl = $('requestHistoryList');
@@ -19,6 +25,12 @@
   const categorySelect = $('requestCategory');
   const subjectInput = $('requestSubject');
   const descriptionInput = $('requestDescription');
+<<<<<<< HEAD
+  const categoryButtons = document.querySelectorAll('[data-category]');
+
+  let canSubmit = false;
+  let submitting = false;
+=======
 
   const categoryButtons = document.querySelectorAll(
     '[data-category]'
@@ -32,6 +44,7 @@
   // ==========================================
   // MESSAGE HANDLING
   // ==========================================
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
 
   function showMessage(message, type = 'info') {
     if (!messageEl) return;
@@ -49,6 +62,23 @@
     messageEl.className = 'sr-page-message';
   }
 
+<<<<<<< HEAD
+  function setFormEnabled(enabled) {
+    canSubmit = Boolean(enabled);
+
+    if (form) {
+      form.querySelectorAll('input, select, textarea').forEach((element) => {
+        element.disabled = !canSubmit || submitting;
+      });
+    }
+
+    categoryButtons.forEach((button) => {
+      button.disabled = !canSubmit || submitting;
+    });
+
+    if (submitButton) {
+      submitButton.disabled = !canSubmit || submitting;
+=======
   // ==========================================
   // FORM STATE
   // ==========================================
@@ -73,6 +103,7 @@
     if (submitButton) {
       submitButton.disabled = disabled;
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       submitButton.textContent = submitting
         ? 'Submitting request…'
         : 'Submit Service Request';
@@ -84,6 +115,13 @@
     setFormEnabled(canSubmit);
   }
 
+<<<<<<< HEAD
+  function labelForType(type) {
+    const normalized = String(type || '').toLowerCase();
+
+    if (normalized === 'housekeeping') return 'Housekeeping';
+    if (normalized === 'maintenance') return 'Maintenance';
+=======
   // ==========================================
   // LABEL HELPERS
   // ==========================================
@@ -98,6 +136,7 @@
     if (normalized === 'maintenance') {
       return 'Maintenance';
     }
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
 
     return 'Service Request';
   }
@@ -120,6 +159,17 @@
         .replace(/\b\w/g, (letter) => letter.toUpperCase());
   }
 
+<<<<<<< HEAD
+  function statusClass(status) {
+    const normalized = String(status || '').toLowerCase();
+
+    if (normalized === 'assigned') return 'status-assigned';
+    if (normalized === 'in_progress') return 'status-in_progress';
+    if (normalized === 'completed') return 'status-completed';
+    if (normalized === 'cancelled') return 'status-cancelled';
+
+    return '';
+=======
   function classForStatus(status) {
     const normalized = String(status || '').toLowerCase();
 
@@ -133,6 +183,7 @@
     return allowed.includes(normalized)
       ? `status-${normalized}`
       : 'status-submitted';
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
   }
 
   function formatDate(value) {
@@ -153,6 +204,13 @@
     }).format(date);
   }
 
+<<<<<<< HEAD
+  function extractSubject(details) {
+    const text = String(details || '');
+    const match = text.match(/^Subject:\s*([^\r\n]+)/i);
+
+    return match ? match[1].trim() : 'Service Request';
+=======
   // ==========================================
   // REQUEST DETAILS
   // ==========================================
@@ -167,10 +225,18 @@
     return match
       ? match[1].trim()
       : 'Service Request';
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
   }
 
   function extractDescription(details) {
     return String(details || '')
+<<<<<<< HEAD
+      .replace(/^Subject:\s*[^\r\n]*\r?\n\s*/i, '')
+      .replace(/^Description:\s*/i, '')
+      .trim();
+  }
+
+=======
       .replace(
         /^Subject:\s*[^\r\n]*\r?\n\s*/i,
         ''
@@ -186,10 +252,20 @@
   // CATEGORY BUTTONS
   // ==========================================
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
   function updateCategoryCards() {
     const selected = categorySelect?.value || '';
 
     categoryButtons.forEach((button) => {
+<<<<<<< HEAD
+      const active = button.dataset.category === selected;
+
+      button.classList.toggle('is-selected', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+=======
       const active =
         button.dataset.category === selected;
 
@@ -245,32 +321,78 @@
   // RENDER REQUEST HISTORY
   // ==========================================
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
   function renderHistory(requests) {
     if (!historyEl) return;
 
     historyEl.replaceChildren();
 
     if (!Array.isArray(requests) || requests.length === 0) {
+<<<<<<< HEAD
+      const empty = document.createElement('div');
+      empty.className = 'sr-history-empty';
+      empty.textContent = 'You have no service requests yet.';
+
+      historyEl.appendChild(empty);
+=======
       showEmptyHistory(
         'You have no service requests yet. Your submitted requests will appear here.'
       );
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       return;
     }
 
     requests.forEach((request) => {
       const card = document.createElement('article');
+<<<<<<< HEAD
+      card.className = 'request-history-item';
+
+      const header = document.createElement('div');
+=======
 
       card.className = 'request-history-item';
 
       // HEADER
       const header = document.createElement('div');
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       header.className = 'request-history-header';
 
       const headingWrap = document.createElement('div');
 
       const category = document.createElement('small');
+<<<<<<< HEAD
+      category.textContent = labelForType(request.type);
+
+      const subject = document.createElement('strong');
+      subject.className = 'request-history-subject';
+      subject.textContent = extractSubject(request.details);
+
+      headingWrap.append(category, subject);
+
+      const status = document.createElement('span');
+      status.className = `request-status ${statusClass(request.status)}`;
+      status.textContent = labelForStatus(request.status);
+
+      header.append(headingWrap, status);
+
+      const description = document.createElement('p');
+      description.className = 'request-history-details';
+      description.textContent =
+        extractDescription(request.details) ||
+        'No additional details provided.';
+
+      const date = document.createElement('small');
+      date.className = 'request-history-date';
+      date.textContent = formatDate(request.created_at);
+
+      const requestNumber = document.createElement('small');
+      requestNumber.className = 'request-history-date';
+      requestNumber.textContent = `Request #${request.id}`;
+
+      card.append(header, description, requestNumber, date);
+=======
 
       category.textContent = labelForType(request.type);
 
@@ -326,10 +448,17 @@
 
       card.append(header, details, footer);
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       historyEl.appendChild(card);
     });
   }
 
+<<<<<<< HEAD
+  async function loadHistory() {
+    if (!db) {
+      throw new Error(
+        'Supabase is not available. Check js/supabase-client.js.'
+=======
   // ==========================================
   // LOAD SERVICE REQUEST HISTORY
   // ==========================================
@@ -338,6 +467,7 @@
     if (!db) {
       throw new Error(
         'Supabase is not initialized. Check js/supabase-client.js.'
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       );
     }
 
@@ -349,6 +479,12 @@
 
     if (!data || data.ok !== true) {
       throw new Error(
+<<<<<<< HEAD
+        data?.message || 'Could not load your service request history.'
+      );
+    }
+
+=======
         data?.message ||
         'Could not load your service request history.'
       );
@@ -376,15 +512,19 @@
       }
     }
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
     renderHistory(data.requests || []);
 
     return data;
   }
 
+<<<<<<< HEAD
+=======
   // ==========================================
   // CHECK CLIENT ACCOUNT
   // ==========================================
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
   async function checkClientAccess(userId) {
     const { data: profile, error } = await db
       .from('profiles')
@@ -398,9 +538,13 @@
       !profile ||
       String(profile.role || '').toLowerCase() !== 'client'
     ) {
+<<<<<<< HEAD
+      throw new Error('This page is for CMDI client accounts.');
+=======
       throw new Error(
         'This page is for CMDI client accounts.'
       );
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
     }
 
     const active =
@@ -409,6 +553,27 @@
     const verified =
       String(profile.registration_status || '').toLowerCase() === 'verified';
 
+<<<<<<< HEAD
+    if (!active) {
+      throw new Error(
+        'Your account is inactive. Please contact CMDI Front Desk.'
+      );
+    }
+
+    if (!verified) {
+      throw new Error(
+        'Your CMDI registration must be verified before submitting a request.'
+      );
+    }
+
+    return true;
+  }
+
+  async function submitRequest(event) {
+    event.preventDefault();
+
+    if (submitting || !canSubmit) return;
+=======
     return {
       active,
       verified
@@ -432,10 +597,17 @@
 
       return;
     }
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
 
     clearMessage();
 
     const type = categorySelect?.value || '';
+<<<<<<< HEAD
+    const subject = subjectInput?.value.trim() || '';
+    const description = descriptionInput?.value.trim() || '';
+
+    if (!['housekeeping', 'maintenance'].includes(type)) {
+=======
 
     const subject =
       subjectInput?.value.trim() || '';
@@ -447,12 +619,24 @@
     if (
       !['housekeeping', 'maintenance'].includes(type)
     ) {
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       showMessage(
         'Please choose Housekeeping or Maintenance.',
         'error'
       );
 
       categorySelect?.focus();
+<<<<<<< HEAD
+      return;
+    }
+
+    if (!subject) {
+      showMessage('Please enter a subject.', 'error');
+      subjectInput?.focus();
+      return;
+    }
+
+=======
 
       return;
     }
@@ -470,6 +654,7 @@
     }
 
     // VALIDATE DESCRIPTION
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
     if (description.length < 8) {
       showMessage(
         'Please describe your request using at least 8 characters.',
@@ -477,11 +662,17 @@
       );
 
       descriptionInput?.focus();
+<<<<<<< HEAD
+      return;
+    }
+
+=======
 
       return;
     }
 
     // EXISTING RPC FORMAT
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
     const details =
       `Subject: ${subject}\n\nDescription: ${description}`;
 
@@ -490,7 +681,10 @@
         'Your subject and description must fit within 1,000 characters combined.',
         'error'
       );
+<<<<<<< HEAD
+=======
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       return;
     }
 
@@ -509,6 +703,20 @@
 
       if (!data || data.ok !== true) {
         throw new Error(
+<<<<<<< HEAD
+          data?.message || 'The system did not confirm that your request was saved.'
+        );
+      }
+
+      form.reset();
+      updateCategoryCards();
+
+      showMessage(
+        `Your ${labelForType(type).toLowerCase()} request was submitted successfully.`,
+        'success'
+      );
+
+=======
           data?.message ||
           'The system did not confirm that your request was saved.'
         );
@@ -525,6 +733,7 @@
       );
 
       // REFRESH HISTORY
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       try {
         await loadHistory();
       } catch (historyError) {
@@ -534,7 +743,11 @@
         );
 
         showMessage(
+<<<<<<< HEAD
+          'Your request was submitted, but history could not refresh. Please use Refresh history.',
+=======
           `Your request #${data.request_id} was submitted, but the history could not refresh. Please reload the page.`,
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
           'info'
         );
       }
@@ -546,8 +759,12 @@
       );
 
       showMessage(
+<<<<<<< HEAD
+        error.message || 'Unable to submit your request. Please try again.',
+=======
         error.message ||
         'Unable to submit your request. Please contact CMDI Front Desk.',
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
         'error'
       );
 
@@ -556,6 +773,16 @@
     }
   }
 
+<<<<<<< HEAD
+  async function refreshHistory(button) {
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Refreshing…';
+    }
+
+    try {
+      await loadHistory();
+=======
   // ==========================================
   // INITIALIZE PAGE
   // ==========================================
@@ -691,11 +918,15 @@
     try {
       await loadHistory();
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
       showMessage(
         'Your service request history is up to date.',
         'success'
       );
+<<<<<<< HEAD
+=======
 
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
     } catch (error) {
       console.error(
         '[CMDI Service Request] Refresh failed:',
@@ -703,6 +934,92 @@
       );
 
       showMessage(
+<<<<<<< HEAD
+        error.message || 'Could not refresh your request history.',
+        'error'
+      );
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Refresh history';
+      }
+    }
+  }
+
+  async function boot() {
+    setFormEnabled(false);
+
+    if (!db) {
+      throw new Error(
+        'Supabase is not initialized. Check js/supabase-client.js.'
+      );
+    }
+
+    const { data, error } = await db.auth.getSession();
+
+    if (error) throw error;
+
+    const user = data?.session?.user;
+
+    if (!user?.id) {
+      window.location.replace('index.html');
+      return;
+    }
+
+    await checkClientAccess(user.id);
+
+    const history = await loadHistory();
+
+    setFormEnabled(Boolean(history.has_active_stay));
+
+    if (!history.has_active_stay) {
+      showMessage(
+        'You need an active room stay before submitting a service request. Please contact Front Desk if you have already checked in.',
+        'info'
+      );
+    }
+
+    updateCategoryCards();
+  }
+
+  // Form submission
+  form?.addEventListener('submit', submitRequest);
+
+  // Category selection buttons
+  categoryButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      if (button.disabled || !categorySelect) return;
+
+      categorySelect.value = button.dataset.category || '';
+      updateCategoryCards();
+    });
+  });
+
+  // Dropdown selection
+  categorySelect?.addEventListener('change', updateCategoryCards);
+
+  // Refresh history
+  $('refreshServiceRequests')?.addEventListener('click', (event) => {
+    refreshHistory(event.currentTarget);
+  });
+
+  // Initialize page.
+  // Script is loaded with defer, so the HTML is already parsed.
+  boot().catch((error) => {
+    console.error(
+      '[CMDI Service Request] Page initialization failed:',
+      error
+    );
+
+    setFormEnabled(false);
+
+    showMessage(
+      error.message ||
+      'Unable to load Service Request. Please refresh the page.',
+      'error'
+    );
+  });
+=======
         error.message ||
         'Could not refresh service request history.',
         'error'
@@ -724,5 +1041,6 @@
   } else {
     boot();
   }
+>>>>>>> 06e09ef628f40756b5ee7cbf1084ef58f2131894
 
 })();
