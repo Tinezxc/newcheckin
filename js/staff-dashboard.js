@@ -2,12 +2,21 @@
    CMDI / HAVEN - STAFF DASHBOARD
    Real, read-only dashboard data from get_staff_dashboard_data()
 
-   Notes:
+   Active-stay rules:
+   - Current Guest names come only from the SQL dashboard RPC's
+     active-stay-backed assigned_guests array.
+   - Room occupied-bed counts come only from active guest_stays
+     (the SQL wrapper must be installed; see package README).
+   - Pending arrivals are never shown as Current Guest.
+   - A database room status of "occupied" with zero active beds
+     is displayed as "Needs review". The database is not changed.
+
+   Other behavior retained:
    - RBAC is the only source of the current staff role.
    - No browser-side role switching or simulated approvals.
    - Check-out/overdue metrics remain unavailable because the
      current schema does not include a checkout date field.
-   - All database reads go through the protected staff RPC.
+   - All dashboard data reads go through protected staff RPCs.
    ========================================================== */
 (() => {
     'use strict';
@@ -33,6 +42,7 @@
         'vacant-clean': 'Vacant clean',
         'vacant-dirty': 'Vacant dirty',
         occupied: 'Occupied',
+        'needs-review': 'Needs review',
         cleaning: 'Cleaning',
         maintenance: 'Maintenance',
         reserved: 'Reserved',
@@ -40,12 +50,11 @@
     };
 
     const ROOM_STATUSES = new Set([
-        'occupied', 'vacant-clean', 'vacant-dirty',
+        'occupied', 'needs-review', 'vacant-clean', 'vacant-dirty',
         'cleaning', 'maintenance', 'reserved', 'overdue'
     ]);
 
     // CMDI guest accommodation uses Floors 2 and 3 only.
-    // Keep this UI scope aligned with the active room inventory rules.
     const VISIBLE_FLOORS = new Set([2, 3]);
 
     const state = {
@@ -190,26 +199,49 @@
             state.summary = data.summary && typeof data.summary === 'object' ? data.summary : {};
             state.visibility = data.visibility && typeof data.visibility === 'object'
                 ? data.visibility
-                : { guest_details: false, room_requests: false, group_bookings: false, guest_requests: false, assigned_guests: false, service_scope: 'none' };
+                : {
+                    guest_details: false,
+                    room_requests: false,
+                    group_bookings: false,
+                    guest_requests: false,
+                    assigned_guests: false,
+                    service_scope: 'none'
+                };
 
+            /*
+             * IMPORTANT: assigned_count must already be calculated by the
+             * protected SQL wrapper from active guest_stays. Do not derive
+             * actual occupancy from profiles.room / assigned_room here.
+             */
             rooms = {};
             (Array.isArray(data.rooms) ? data.rooms : []).forEach(room => {
                 const number = String(room.room_number ?? '').trim();
                 if (!number) return;
 
-                // Use the explicit floor field; fall back to the first room-number
-                // digit only for older rows whose floor field is empty.
                 const floor = Number(room.floor || number.charAt(0));
                 if (!VISIBLE_FLOORS.has(floor)) return;
+
+                const occupants = Math.max(0, Number(
+                    room.active_occupied_beds ??
+                    room.assigned_count ??
+                    room.occupants_count ??
+                    0
+                ) || 0);
+
+                const databaseStatus = String(room.status || '').trim().toLowerCase();
+                const displayStatus = databaseStatus === 'occupied' && occupants === 0
+                    ? 'needs-review'
+                    : databaseStatus;
 
                 rooms[number] = {
                     id: room.id,
                     number,
                     floor,
                     type: room.type || 'Standard Shared Room',
-                    capacity: Number(room.capacity || 0),
-                    occupants: Number(room.assigned_count ?? room.occupants_count ?? 0),
-                    status: ROOM_STATUSES.has(String(room.status)) ? String(room.status) : 'vacant-dirty',
+                    capacity: Math.max(0, Number(room.capacity || 0)),
+                    occupants,
+                    databaseStatus,
+                    status: ROOM_STATUSES.has(displayStatus) ? displayStatus : 'vacant-dirty',
                     history: []
                 };
             });
@@ -218,7 +250,8 @@
             let reviewRows = [];
             state.approvalQueueError = null;
             if (['manager', 'front-desk'].includes(String(staff.role || '').toLowerCase())) {
-                const { data: reviewData, error: reviewError } = await client.rpc('get_staff_room_booking_review_queue');
+                const { data: reviewData, error: reviewError } =
+                    await client.rpc('get_staff_room_booking_review_queue');
                 if (reviewError) {
                     state.approvalQueueError = reviewError.message || 'Could not load the booking review queue.';
                 } else {
@@ -245,9 +278,20 @@
                     status: item.status || 'pending'
                 }));
 
-            const assignedGuests = (state.visibility.assigned_guests && Array.isArray(data.assigned_guests)
-                ? data.assigned_guests
-                : [])
+            /*
+             * Current Guest source: data.assigned_guests from the patched
+             * SQL wrapper. That array must contain active-stay people only.
+             * Never fall back to profiles.room, profiles.assigned_room, or
+             * pending arrivals to identify an in-house guest.
+             */
+            const assignedGuests = (
+                state.visibility.assigned_guests && Array.isArray(data.assigned_guests)
+                    ? data.assigned_guests
+                    : []
+            )
+                // Fail closed: old profile-assignment rows use room-assigned.
+                // Only the patched SQL wrapper's checked-in rows are trusted.
+                .filter(item => String(item.status || '').toLowerCase() === 'checked-in')
                 .filter(item => rooms[String(item.room_number || '').trim()])
                 .map(item => ({
                     guest: item.guest || 'Guest details restricted',
@@ -256,7 +300,7 @@
                     room: String(item.room_number || '—'),
                     time: item.check_in ? formatDate(item.check_in) : '—',
                     rawTime: item.check_in || '',
-                    status: 'room-assigned'
+                    status: 'checked-in'
                 }));
 
             queue = {
@@ -269,7 +313,9 @@
                 ? data.group_bookings.filter(group => rooms[String(group.room_number || '').trim()])
                 : [];
 
-            const generalRequests = (state.visibility.guest_requests && Array.isArray(data.requests) ? data.requests : []).map(item => ({
+            const generalRequests = (
+                state.visibility.guest_requests && Array.isArray(data.requests) ? data.requests : []
+            ).map(item => ({
                 id: String(item.id),
                 source: item.source || 'requests',
                 title: item.title || item.type || 'Guest request',
@@ -389,7 +435,7 @@
                 : state.tab === 'arrivals'
                     ? (state.approvalQueueError ? 'Booking review queue unavailable' : 'No pending room requests')
                     : state.tab === 'inhouse'
-                        ? (state.visibility.assigned_guests === false ? 'Guest assignment details are restricted' : 'No assigned guests')
+                        ? (state.visibility.assigned_guests === false ? 'Guest details restricted' : 'No checked-in guests')
                         : 'Departure tracking is not configured';
             $('.empty-sub', empty).textContent = state.tab === 'departures'
                 ? 'The current profiles table has no check-out date or expected departure column, so departures and overdue stays cannot be calculated yet.'
@@ -400,8 +446,8 @@
                             ? 'Individual requests and complete group requests will appear here for Front Desk review.'
                             : 'Front Desk can approve or reject pending room requests. Manager can monitor this queue.'))
                     : state.tab === 'inhouse' && state.visibility.assigned_guests === false
-                        ? 'Individual guest assignment details are limited to Front Desk and Manager roles.'
-                        : 'Clients with a room or assigned-room value appear here. This is a room allocation list, not confirmation of physical check-in.';
+                        ? 'Individual guest details are limited to Front Desk and Manager roles.'
+                        : 'Only guests linked to active stay records appear here. Room assignments and pending requests are not proof of physical check-in.';
         }
 
         $('#queueInfo').textContent = all.length
@@ -436,9 +482,14 @@
         // Occupancy is calculated from the visible guest floors only (2 and 3).
         const roomList = Object.values(rooms).filter(room => VISIBLE_FLOORS.has(room.floor));
         const totalBeds = roomList.reduce((sum, room) => sum + room.capacity, 0);
-        const allocatedBeds = roomList.reduce((sum, room) => sum + Math.min(room.occupants, room.capacity || room.occupants), 0);
+        const allocatedBeds = roomList.reduce(
+            (sum, room) => sum + Math.min(room.occupants, room.capacity || room.occupants),
+            0
+        );
         const allocationPercent = totalBeds > 0 ? Math.round(allocatedBeds / totalBeds * 100) : 0;
-        const openRequests = requests.filter(item => !['completed', 'cancelled', 'closed', 'resolved', 'rejected'].includes(String(item.status).toLowerCase()));
+        const openRequests = requests.filter(item =>
+            !['completed', 'cancelled', 'closed', 'resolved', 'rejected'].includes(String(item.status).toLowerCase())
+        );
 
         const allCard = $('.kpi-card[data-filter="all"]');
         const arrivalsCard = $('.kpi-card[data-filter="arrivals"]');
@@ -448,7 +499,7 @@
 
         if (allCard) {
             $('.kpi-value', allCard).innerHTML = `${allocationPercent}<span class="kpi-suffix">%</span>`;
-            $('.kpi-sub', allCard).textContent = `${allocatedBeds} allocated of ${totalBeds} beds`;
+            $('.kpi-sub', allCard).textContent = `${allocatedBeds} occupied of ${totalBeds} beds`;
         }
         if (arrivalsCard) {
             $('.kpi-value', arrivalsCard).textContent = state.approvalQueueError ? '—' : queue.arrivals.length;
@@ -498,7 +549,9 @@
 
         list.innerHTML = visible.map(item => {
             const status = String(item.status || 'pending').toLowerCase();
-            const statusClass = status === 'urgent' ? 'urgent' : ['completed', 'resolved', 'closed'].includes(status) ? 'checked-in' : 'pending';
+            const statusClass = status === 'urgent'
+                ? 'urgent'
+                : ['completed', 'resolved', 'closed'].includes(status) ? 'checked-in' : 'pending';
             return `<li class="req-item">
                 <div class="req-head">
                     <div>
@@ -526,7 +579,9 @@
 
         list.innerHTML = groups.map(group => {
             const members = Array.isArray(group.members) ? group.members : [];
-            const accepted = members.filter(member => ['accepted', 'confirmed', 'completed'].includes(String(member.status).toLowerCase())).length;
+            const accepted = members.filter(member =>
+                ['accepted', 'confirmed', 'completed'].includes(String(member.status).toLowerCase())
+            ).length;
             const status = String(group.status || 'inviting').toLowerCase();
             const groupRoom = rooms[String(group.room_number || '').trim()];
             const groupFloor = groupRoom?.floor || Number(group.floor || 0);
@@ -570,7 +625,10 @@
                 html += '<div class="room-grid">';
                 floorRooms.forEach(room => {
                     const status = ROOM_STATUSES.has(room.status) ? room.status : 'vacant-dirty';
-                    html += `<button type="button" class="room-cell st-${status}" data-room="${esc(room.number)}" aria-label="Room ${esc(room.number)}, ${esc(statusLabel(status))}">${esc(room.number)}<small>${esc(statusLabel(status))} · ${room.occupants}/${room.capacity} beds</small></button>`;
+                    const hasNoActiveStay = Number(room.occupants) === 0 && room.databaseStatus === 'occupied';
+                    const roomStatusText = hasNoActiveStay ? 'Needs review' : statusLabel(status);
+                    const statusClass = hasNoActiveStay ? 'needs-review' : status;
+                    html += `<button type="button" class="room-cell st-${statusClass}" data-room="${esc(room.number)}" aria-label="Room ${esc(room.number)}, ${esc(roomStatusText)}">${esc(room.number)}<small>${esc(roomStatusText)} · ${room.occupants}/${room.capacity} beds</small></button>`;
                 });
                 html += '</div>';
             }
@@ -597,25 +655,35 @@
         if (!room) return;
         state.currentRoom = String(roomNumber);
 
-        const assignedGuests = queue.inhouse.filter(item => item.room === String(roomNumber));
+        // Current Guest is strictly the active-stay-backed in-house list.
+        const activeGuests = queue.inhouse.filter(item => item.room === String(roomNumber));
+        // Pending requests are shown only as pending requests, never as occupants.
         const pendingGuests = queue.arrivals.filter(item => item.room === String(roomNumber));
-        const displayGuests = assignedGuests.length ? assignedGuests : pendingGuests;
+        const hasNoActiveStay = Number(room.occupants) === 0;
+        const hasStaleOccupiedStatus = hasNoActiveStay && room.databaseStatus === 'occupied';
+        const displayStatus = hasStaleOccupiedStatus ? 'Needs review' : statusLabel(room.status);
 
         $('#roomDrawerTitle').textContent = `Room ${room.number}`;
         $('#roomDrawerSub').textContent = `Floor ${room.floor} · ${room.type}`;
         $('#drawerGuestName').textContent = !state.visibility.guest_details
             ? 'Guest details restricted'
-            : displayGuests.length ? displayGuests.map(item => item.guest).join(', ') : 'No assigned guest';
+            : activeGuests.length
+                ? activeGuests.map(item => item.guest).join(', ')
+                : 'No current guest';
         $('#drawerGuestMeta').textContent = !state.visibility.guest_details
             ? 'Individual guest details are not available for your role.'
-            : assignedGuests.length
-                ? `${assignedGuests.length} assigned guest(s)`
+            : activeGuests.length
+                ? `${activeGuests.length} checked-in guest(s)`
                 : pendingGuests.length
-                ? `${pendingGuests.length} pending room request(s)`
-                : statusLabel(room.status);
-        $('.roommate-avatar', $('#roomDrawer')).textContent = displayGuests.length ? initials(displayGuests[0].guest) : '–';
-        $('#drawerStatus').textContent = statusLabel(room.status);
-        $('#drawerCapacity').textContent = `${room.occupants} / ${room.capacity} beds allocated`;
+                    ? `${pendingGuests.length} pending room request(s) · Not checked in`
+                    : hasStaleOccupiedStatus
+                        ? 'No active stay found · Front Desk verification needed'
+                        : statusLabel(room.status);
+
+        $('.roommate-avatar', $('#roomDrawer')).textContent =
+            activeGuests.length ? initials(activeGuests[0].guest) : '–';
+        $('#drawerStatus').textContent = displayStatus;
+        $('#drawerCapacity').textContent = `${room.occupants} / ${room.capacity} beds checked in`;
         $('.drawer-history').innerHTML = '<li>Historical room events are not stored in the current dashboard schema.</li>';
 
         const forceButton = $('#roomDrawer .drawer-footer .btn-primary');

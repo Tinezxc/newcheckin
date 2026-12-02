@@ -93,6 +93,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       UI.toast('success','Invitation sent',`An invitation was created for ${email}.`);
       await loadAccounts();
     } catch(error) {
+<<<<<<< HEAD
       // Supabase FunctionsHttpError contains the Edge Function's JSON response
       // in error.context. Read it so the Manager sees the actual server reason
       // instead of only the generic non-2xx message.
@@ -122,6 +123,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         errorName: error?.name || 'UnknownError'
       });
       UI.toast('error','Could not invite staff',message);
+=======
+      UI.toast('error','Could not invite staff',`${error.message}. Confirm that the staff-provision Edge Function is deployed and its secrets are set.`);
+>>>>>>> 4b37ebf4172cb3faf9aeee4c3fb66af9e7f38305
     } finally { UI.setBusy(btn,false); }
   });
 

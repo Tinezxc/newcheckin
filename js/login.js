@@ -15,7 +15,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Exact staff roles stored in profiles.role (see staff-roles.sql)
     const STAFF_ROLES = ['front-desk', 'housekeeping', 'maintenance', 'manager'];
-    const ROLE_CACHE_KEY = 'haven_role_cache';     // lets staff pages open without a one-time reload
+    const ROLE_CACHE_KEY = 'haven_role_cache';
+    const LOGIN_CHALLENGE_KEY = 'haven_login_challenge';
+    const LOGIN_EMAIL_KEY = 'haven_login_email_masked';
+    const LOGIN_NEXT_KEY = 'haven_login_next';
+    const LOGIN_FUNCTION = 'dynamic-responder';
     const MAX_TRIES = 5;
     const LOCK_SECONDS = 30;
     let failedTries = 0;
@@ -53,6 +57,32 @@ document.addEventListener('DOMContentLoaded', () => {
             return 'Could not reach the server. Check your connection and try again.';
         }
         return 'Could not sign in' + (err && err.message ? ' (' + err.message + ')' : '') + '. Please try again.';
+    }
+
+    function loginActionError(result) {
+        const code = String(result?.code || '').toLowerCase();
+        switch (code) {
+            case 'invalid_credentials':
+                return 'Incorrect email or password.';
+            case 'email_not_confirmed':
+                return 'Please complete the email verification from your registration first.';
+            case 'email_rate_limited':
+                return 'Too many attempts or emails. Please wait a few minutes and try again.';
+            case 'account_profile_unavailable':
+                return 'We could not load your CMDI account. Please contact CMDI staff.';
+            case 'account_inactive':
+                return 'This account is inactive, expired, or suspended. Please contact CMDI staff.';
+            case 'registration_not_verified':
+                return 'Your registration is not yet verified. Please complete the registration email OTP first.';
+            case 'role_not_authorized':
+                return 'This account does not have an authorized CMDI role. Please contact CMDI staff.';
+            case 'send_failed':
+                return 'We could not send your login code. Please try again in a moment.';
+            case 'too_many_sends':
+                return 'You have requested too many login codes. Please try again later.';
+            default:
+                return result?.error || 'Could not sign in. Please try again.';
+        }
     }
 
     // Only allow returning to one of our own staff pages (e.g. ?next=staff-rooms.html)
@@ -149,9 +179,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* ==========================================
-       SIGN IN LOGIC: EMAIL + PASSWORD ONLY
-       Registration email OTP is handled separately by verify-otp.js.
-       A normal login does not send or require another OTP.
+       ROLE-BASED SIGN IN
+       All accounts: registration email OTP must already be completed.
+       Client: password login only.
+       Staff/Admin: password + Login OTP.
+       The Edge Function validates the role server-side before choosing a flow.
        ========================================== */
     form?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -183,62 +215,93 @@ document.addEventListener('DOMContentLoaded', () => {
             const password = pwInput.value;
             const supabase = window.supabaseClient;
 
-            // Supabase rejects unconfirmed email accounts here. Once the client has
-            // completed the registration OTP, future logins use password only.
-            const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-                email,
-                password
+            // Clear any abandoned challenge and any old local session before starting
+            // a new login. Staff sessions are created only after successful Login OTP.
+            sessionStorage.removeItem(LOGIN_CHALLENGE_KEY);
+            sessionStorage.removeItem(LOGIN_EMAIL_KEY);
+            sessionStorage.removeItem(LOGIN_NEXT_KEY);
+            try { await supabase.auth.signOut({ scope: 'local' }); } catch (signOutError) {
+                console.warn('Could not clear a previous local session before login:', signOutError);
+            }
+
+            const { data: result, error: functionError } = await supabase.functions.invoke(LOGIN_FUNCTION, {
+                body: { action: 'start_login', email, password }
             });
 
-            if (authError) {
+            if (functionError || !result) {
                 registerFailure();
-                console.error('Password sign-in error:', authError);
-                showAlert(friendlyAuthError(authError));
+                console.error('Role-based login request failed:', functionError);
+                showAlert('Could not reach the login service. Check your connection and try again.');
                 shake();
                 return;
             }
 
-            const user = authData?.user;
-            if (!user?.id) {
-                await supabase.auth.signOut();
-                showAlert('Sign-in completed, but the account session could not be confirmed. Please try again.');
+            if (result.ok !== true) {
+                if (['invalid_credentials', 'email_rate_limited'].includes(String(result.code || ''))) {
+                    registerFailure();
+                }
+                console.warn('Login was rejected:', result.code || result.error || 'Unknown response');
+                showAlert(loginActionError(result));
+                shake();
                 return;
             }
 
-            // Read the account's actual role and status after authentication.
-            const { data: profile, error: profileError } = await supabase
-                .from('profiles')
-                .select('role,status')
-                .eq('id', user.id)
-                .maybeSingle();
-
-            if (profileError || !profile) {
-                console.error('Login profile lookup error:', profileError);
-                await supabase.auth.signOut();
-                showAlert('We could not load your CMDI account. Please contact CMDI staff.');
-                return;
-            }
-
-            const accountStatus = String(profile.status || 'active').toLowerCase().trim();
-            if (['inactive', 'suspended'].includes(accountStatus)) {
-                await supabase.auth.signOut();
-                showAlert('This account is currently inactive or suspended. Please contact CMDI staff.');
-                return;
-            }
-
-            const role = String(profile.role || 'client').toLowerCase().trim();
-            cacheRole(user.id, role);
             failedTries = 0;
 
-            // Remove any abandoned login OTP challenge left by an older version.
-            sessionStorage.removeItem('haven_login_challenge');
-            sessionStorage.removeItem('haven_login_email_masked');
-            sessionStorage.removeItem('haven_login_next');
+            // CLIENT: the server returns the password-auth session only after it has
+            // confirmed active status, verified registration, and confirmed email.
+            if (result.flow === 'client') {
+                if (!result.access_token || !result.refresh_token) {
+                    showAlert('The login service did not return a valid client session. Please try again.');
+                    return;
+                }
 
-            // Keep the existing role-based routing and safe staff-page redirect.
-            window.location.replace(getDestination(role));
+                const { error: sessionError } = await supabase.auth.setSession({
+                    access_token: result.access_token,
+                    refresh_token: result.refresh_token
+                });
+
+                if (sessionError) {
+                    console.error('Client session setup failed:', sessionError);
+                    await supabase.auth.signOut({ scope: 'local' });
+                    showAlert('Your password was accepted, but we could not complete sign-in. Please try again.');
+                    return;
+                }
+
+                const { data: userData, error: userError } = await supabase.auth.getUser();
+                if (userError || !userData?.user?.id) {
+                    console.error('Client session confirmation failed:', userError);
+                    await supabase.auth.signOut({ scope: 'local' });
+                    showAlert('We could not confirm your account session. Please sign in again.');
+                    return;
+                }
+
+                cacheRole(userData.user.id, 'client');
+                window.location.replace(DASHBOARDS.client);
+                return;
+            }
+
+            // STAFF / ADMIN: no browser session exists yet. Store only the opaque
+            // challenge ID and move to the shared OTP page.
+            if (result.flow === 'login_otp' && result.challenge_id) {
+                try {
+                    sessionStorage.setItem(LOGIN_CHALLENGE_KEY, result.challenge_id);
+                    sessionStorage.setItem(LOGIN_EMAIL_KEY, result.masked_email || 'your registered email');
+                    sessionStorage.setItem(LOGIN_NEXT_KEY, safeNextPage() || '');
+                } catch (storageError) {
+                    console.error('Could not save the login challenge:', storageError);
+                    showAlert('Your login code was sent, but this browser could not save the verification step. Please enable session storage and try again.');
+                    return;
+                }
+
+                window.location.replace('verify-otp.html?flow=login');
+                return;
+            }
+
+            console.error('Unexpected role-based login response:', result);
+            showAlert('The login service returned an unexpected response. Please try again.');
         } catch (err) {
-            console.error('Password sign-in error:', err);
+            console.error('Role-based sign-in error:', err);
             showAlert(friendlyAuthError(err));
             shake();
         } finally {

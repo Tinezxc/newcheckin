@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b3a2e">
+  <title>CMDI Hotel Check-In | Room Transfer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="CSS/client-portal.css">
+  <link rel="stylesheet" href="CSS/client-room-transfer.css">
+  <link rel="stylesheet" href="CSS/portal-redesign.css">
+</head>
+<body data-client-page="room-transfer">
+  <div class="portal-shell">
+    <aside class="portal-sidebar">
+      <a class="portal-brand" href="client-dashboard.html"><span class="portal-brand-mark">C</span><span><strong>CMDI</strong><small>HOTEL CHECK-IN</small></span></a>
+      <nav class="portal-nav" aria-label="Client navigation">
+        <a class="" href="client-dashboard.html"><span class="nav-icon" aria-hidden="true">⌂</span>Dashboard</a>
+        <a class="" href="accommodation.html"><span class="nav-icon" aria-hidden="true">▦</span>Accommodation</a>
+        <a class="active" href="room-transfer.html"><span class="nav-icon" aria-hidden="true">⇄</span>Room Transfer</a>
+        <a class="" href="service-request.html"><span class="nav-icon" aria-hidden="true">✦</span>Service Request</a>
+        <a class="" href="profile.html"><span class="nav-icon" aria-hidden="true">◎</span>My Profile</a>
+      </nav>
+      <div class="portal-sidebar-foot">CMDI Hotel Check-In<br>Client portal · Secure account access</div>
+    </aside>
+    <main class="portal-main">
+      <header class="portal-topbar">
+      <div class="portal-breadcrumb">CMDI <span aria-hidden="true">/</span> Client Portal <span aria-hidden="true">/</span> Room Transfer</div>
+      <div class="portal-top-actions">
+        <div class="notification-wrap">
+          <button class="notification-bell" id="notificationBellBtn" type="button" aria-label="Open notifications" aria-expanded="false" aria-controls="notificationPanel">
+            <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+            <span class="notification-count" id="notificationCount" hidden>0</span>
+          </button>
+          <section class="notification-panel" id="notificationPanel" hidden aria-label="Notifications">
+            <div class="notification-panel-head"><div><strong>Notifications</strong><small>Updates from CMDI</small></div><button type="button" class="notification-close" id="closeNotificationPanel" aria-label="Close notifications">×</button></div>
+            <div class="notification-panel-body" id="notificationList" aria-live="polite">
+              <div class="notification-empty"><span class="notification-empty-icon" aria-hidden="true">♧</span><strong>No notifications yet</strong><p>Room, accommodation, and service updates will appear here when the notification service is connected.</p></div>
+            </div>
+            <div class="notification-panel-foot"><span>Notification history</span><span class="notification-connection-note">CMDI guest updates</span></div>
+          </section>
+        </div>
+        <div class="portal-user-chip"><span class="portal-avatar" data-client-initials>G</span><span data-client-name>Guest</span></div>
+        <button class="portal-logout" id="signOutBtn" type="button">Sign out</button>
+      </div>
+    </header>
+      <section id="portalLoading" class="portal-loading"><div class="portal-skeleton" style="max-width:220px;margin:0 auto 12px"></div>Loading your CMDI account…</section>
+      <div id="portalMessage" class="portal-alert" hidden></div>
+      <section id="portalContent" hidden>
+        <div class="portal-hero"><div><p class="portal-eyebrow">GUEST SERVICES · ROOM CHANGE</p><h1 class="portal-heading">Room Transfer</h1><p class="portal-subtitle">Request a move to another compatible room. Your current assignment stays the same until Front Desk approves the request.</p></div></div>
+        <div class="portal-grid">
+          <article class="portal-card full">
+            <div class="portal-card-head"><div><p class="portal-eyebrow">CURRENT ACCOMMODATION</p><h2>Your current room</h2></div><span id="roomStatus" class="portal-status">Loading</span></div>
+            <div id="roomSummary" class="portal-room-display hidden"><div><small>Room recorded on your profile</small><strong id="roomSummaryNumber">—</strong><p><span id="roomSummaryFloor">—</span> · <span id="roomSummaryCapacity">—</span></p></div><div class="portal-room-symbol" aria-hidden="true">⌂</div></div>
+            <div id="noRoomSummary" class="portal-empty"><strong>No assigned room is available yet.</strong><p>Room transfer becomes available after an eligible individual stay has an active room assignment.</p></div>
+            <section class="room-transfer-section" id="roomTransferSection" hidden aria-labelledby="roomTransferTitle">
+              <div class="room-transfer-heading"><div><p class="portal-eyebrow">REQUEST A CHANGE</p><h3 id="roomTransferTitle">Choose another room</h3></div><span class="room-transfer-icon" aria-hidden="true">⇄</span></div>
+              <p class="portal-muted">Only compatible rooms returned by CMDI are shown. Room availability and approval are validated by the existing booking workflow.</p>
+              <div class="room-transfer-form" id="roomTransferForm">
+                <label for="transferTargetRoom">Requested destination room</label>
+                <select id="transferTargetRoom"><option value="">Loading available rooms…</option></select>
+                <label for="transferReason">Reason (optional)</label>
+                <textarea id="transferReason" rows="3" maxlength="500" placeholder="Tell Front Desk why you are requesting a room change."></textarea>
+                <button class="portal-btn" id="submitTransferRequest" type="button">Submit transfer request</button>
+              </div>
+              <div class="room-transfer-status" id="roomTransferStatus" role="status" aria-live="polite" hidden></div>
+              <div class="room-transfer-pending" id="roomTransferPending" hidden>
+                <div><span class="portal-status warning">Pending Front Desk review</span><p id="roomTransferPendingText"></p></div>
+                <button class="portal-btn secondary" id="cancelTransferRequest" type="button">Cancel request</button>
+              </div>
+            </section>
+          </article>
+          <article class="portal-card full">
+            <div class="portal-card-head"><div><p class="portal-eyebrow">REQUEST ACTIVITY</p><h2>Latest transfer update</h2></div></div>
+            <div id="transferHistoryList" class="transfer-history-list"><div class="portal-empty"><strong>No transfer request loaded.</strong><p>Your latest request status will appear here when provided by CMDI.</p></div></div>
+            <p class="portal-muted">The uploaded client module returns the latest transfer request only; a complete historical list requires an expanded backend response.</p>
+          </article>
+        </div>
+      </section>
+      <footer class="portal-footer">CMDI Hotel Check-In · Transfer requests are subject to Front Desk approval.</footer>
+    </main>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/client-portal.js" defer></script>
+  <script src="js/portal-ui.js" defer></script>
+</body>
+</html>

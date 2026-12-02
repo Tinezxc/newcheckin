@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b3a2e">
+  <title>CMDI Hotel Check-In | Service Request</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="CSS/client-portal.css">
+  <link rel="stylesheet" href="CSS/portal-redesign.css">
+</head>
+<body data-client-page="service-request">
+  <div class="portal-shell">
+    <aside class="portal-sidebar">
+      <a class="portal-brand" href="client-dashboard.html"><span class="portal-brand-mark">C</span><span><strong>CMDI</strong><small>HOTEL CHECK-IN</small></span></a>
+      <nav class="portal-nav" aria-label="Client navigation">
+        <a class="" href="client-dashboard.html"><span class="nav-icon" aria-hidden="true">⌂</span>Dashboard</a>
+        <a class="" href="accommodation.html"><span class="nav-icon" aria-hidden="true">▦</span>Accommodation</a>
+        <a class="" href="room-transfer.html"><span class="nav-icon" aria-hidden="true">⇄</span>Room Transfer</a>
+        <a class="active" href="service-request.html"><span class="nav-icon" aria-hidden="true">✦</span>Service Request</a>
+        <a class="" href="profile.html"><span class="nav-icon" aria-hidden="true">◎</span>My Profile</a>
+      </nav>
+      <div class="portal-sidebar-foot">CMDI Hotel Check-In<br>Client portal · Secure account access</div>
+    </aside>
+    <main class="portal-main">
+      <header class="portal-topbar">
+      <div class="portal-breadcrumb">CMDI <span aria-hidden="true">/</span> Client Portal <span aria-hidden="true">/</span> Service Request</div>
+      <div class="portal-top-actions">
+        <div class="notification-wrap">
+          <button class="notification-bell" id="notificationBellBtn" type="button" aria-label="Open notifications" aria-expanded="false" aria-controls="notificationPanel">
+            <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+            <span class="notification-count" id="notificationCount" hidden>0</span>
+          </button>
+          <section class="notification-panel" id="notificationPanel" hidden aria-label="Notifications">
+            <div class="notification-panel-head"><div><strong>Notifications</strong><small>Updates from CMDI</small></div><button type="button" class="notification-close" id="closeNotificationPanel" aria-label="Close notifications">×</button></div>
+            <div class="notification-panel-body" id="notificationList" aria-live="polite">
+              <div class="notification-empty"><span class="notification-empty-icon" aria-hidden="true">♧</span><strong>No notifications yet</strong><p>Updates about your room, requests, and stay will appear here.</p></div>
+            </div>
+            <div class="notification-panel-foot"><span>Notification history</span><span class="notification-connection-note">CMDI guest updates</span></div>
+          </section>
+        </div>
+        <div class="portal-user-chip"><span class="portal-avatar" data-client-initials>G</span><span data-client-name>Guest</span></div>
+        <button class="portal-logout" id="signOutBtn" type="button">Sign out</button>
+      </div>
+    </header>
+      <section id="portalLoading" class="portal-loading"><div class="portal-skeleton" style="max-width:220px;margin:0 auto 12px"></div>Loading your CMDI account…</section>
+      <div id="portalMessage" class="portal-alert" hidden></div>
+      <section id="portalContent" hidden>
+      <section class="portal-hero"><div><p class="portal-eyebrow">GUEST SERVICES · CMDI HOTEL</p><h1 class="portal-heading">Service Request</h1><p class="portal-subtitle">A simple place to ask for assistance during your stay.</p></div></section>
+      <div id="serviceRequestMessage" class="portal-alert service-request-message" role="status" aria-live="polite" hidden></div>
+      <div id="serviceRequestStayInfo" class="service-request-stay-info" role="status">Checking your active accommodation…</div>
+      <section class="portal-grid service-request-layout">
+        <article class="portal-card span-7">
+          <div class="portal-card-head"><div><p class="portal-eyebrow">REQUEST ASSISTANCE</p><h2>What do you need help with?</h2><p class="service-request-intro">Choose the team that can help, then describe what you need.</p></div></div>
+          <div class="service-category-grid" aria-label="Service request categories">
+            <button type="button" class="service-category" data-service-category="housekeeping" aria-pressed="false" disabled><span aria-hidden="true">🧹</span><strong>Housekeeping</strong><small>Room cleaning and housekeeping assistance</small></button>
+            <button type="button" class="service-category" data-service-category="maintenance" aria-pressed="false" disabled><span aria-hidden="true">🛠</span><strong>Maintenance</strong><small>Report a room fixture or facility issue</small></button>
+          </div>
+          <form id="serviceRequestForm" class="service-request-form" novalidate>
+            <label class="service-field" for="requestCategory">Request category
+              <select id="requestCategory" name="category" required disabled>
+                <option value="">Select a service team</option>
+                <option value="housekeeping">Housekeeping</option>
+                <option value="maintenance">Maintenance</option>
+              </select>
+            </label>
+            <label class="service-field" for="requestSubject">Subject
+              <input id="requestSubject" name="subject" type="text" maxlength="200" required disabled placeholder="Example: Request for room cleaning">
+            </label>
+            <label class="service-field service-field-full" for="requestDescription">Describe your request
+              <textarea id="requestDescription" name="description" rows="5" maxlength="750" required disabled placeholder="Tell us what you need help with. Please include useful details for the CMDI team."></textarea>
+              <small class="service-field-hint">At least 8 characters. Subject and description are saved together, up to 1,000 characters.</small>
+            </label>
+            <button class="portal-btn service-submit-btn" id="submitRequestBtn" type="submit" disabled>Submit Service Request</button>
+          </form>
+        </article>
+        <article class="portal-card span-5">
+          <div class="portal-card-head service-history-head"><div><p class="portal-eyebrow">REQUEST STATUS</p><h2>Recent requests</h2></div><button class="service-refresh-btn" id="refreshServiceRequests" type="button">Refresh history</button></div>
+          <div id="serviceRequestEmpty" class="portal-empty"><strong>No service requests yet.</strong><p>Your submitted requests and their latest status will appear here.</p></div>
+          <div id="serviceRequestHistory" class="service-request-history" aria-live="polite"></div>
+        </article>
+      </section>
+      </section>
+      <footer class="portal-footer">CMDI Hotel Check-In · Contact CMDI Front Desk for assistance while this module is being connected.</footer>
+    </main>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/client-portal.js" defer></script>
+  <script src="js/service-request.js" defer></script>
+  <script src="js/portal-ui.js" defer></script>
+</body>
+</html>

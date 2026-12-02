@@ -11,16 +11,15 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="CSS/choose-room.css">
-    <link rel="stylesheet" href="CSS/skeleton-loading.css">
+    <link rel="stylesheet" href="CSS/choose-room-occupants.css">
 </head>
 <body>
     <main class="room-selection-container">
         <section class="card">
-            <nav class="client-page-nav" aria-label="Client navigation"><a href="client-dashboard.html" class="client-back-link">← Dashboard</a><span class="client-brand">CMDI <small>HOTEL CHECK-IN</small></span></nav>
             <header class="header">
                 <p class="eyebrow">CMDI HOTEL CHECK-IN</p>
-                <h1>Choose your CMDI room</h1>
-                <p>Browse available rooms on Floors 2 and 3. Select a room to review individual or group booking details.</p>
+                <h1>Welcome to Haven</h1>
+                <p>Select a room on Floor 2 or Floor 3. Occupied rooms can still be opened to view current occupants.</p>
             </header>
 
             <div id="pageNotice" class="notice hidden" role="alert"></div>
@@ -148,7 +147,7 @@
                     </section>
 
                     <footer id="footerActions" class="footer-actions">
-                        <a href="client-dashboard.html" class="back-link">Back to dashboard</a>
+                        <a href="client-dashboard.html" target="_top" class="back-link">Back to dashboard</a>
                         <button id="confirmRoomBtn" class="btn btn-primary" disabled>Confirm Selection</button>
                     </footer>
                 </section>
@@ -198,7 +197,7 @@
                     <div class="status-actions">
                         <button type="button" id="confirmGroupBtn" class="btn btn-primary hidden">Confirm group booking</button>
                         <button type="button" id="cancelGroupBtn" class="btn btn-secondary">Cancel group booking</button>
-                        <a href="client-dashboard.html" class="back-link">Back to dashboard</a>
+                        <a href="client-dashboard.html" target="_top" class="back-link">Back to dashboard</a>
                     </div>
                 </section>
             </div>

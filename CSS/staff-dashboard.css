@@ -1566,3 +1566,16 @@ a:focus-visible {
     .room-cell { min-height: 70px; }
     .room-board-caption { font-size: 9px; }
 }
+
+
+/* CMDI Staff Dashboard - zero-active-stay room status */
+.room-cell.st-needs-review {
+    border-color: #d6a34b;
+    background: #fff8e8;
+    color: #855a16;
+}
+
+.room-cell.st-needs-review small {
+    color: #855a16;
+}
+

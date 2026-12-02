@@ -1,0 +1,48 @@
+/* Room occupant preview used inside the Choose Room details drawer. */
+.room-occupants-preview {
+  margin-top: 18px;
+  padding: 15px;
+  border: 1px solid var(--border, #e0dfd9);
+  border-radius: 13px;
+  background: #fafbf8;
+}
+.room-occupants-heading h3 {
+  margin: 0;
+  color: var(--green-dark, #1b3a2e);
+  font-size: 13px;
+  font-weight: 700;
+}
+.room-occupants-privacy {
+  margin: 5px 0 12px;
+  color: var(--text-muted, #59645d);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.room-occupants-list { display: grid; gap: 8px; }
+.room-occupant-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid #e7ebe5;
+  border-radius: 10px;
+  background: #fff;
+}
+.room-occupant-avatar {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--green-light, #e2e8e0);
+  color: var(--green-dark, #1b3a2e);
+  font-size: 10px;
+  font-weight: 750;
+}
+.room-occupant-name { min-width: 0; color: var(--text-main, #1f2923); font-size: 11px; font-weight: 650; overflow-wrap: anywhere; }
+.room-occupants-empty { margin: 0; padding: 9px 10px; border-radius: 9px; background: #f0f4ef; color: var(--text-muted, #59645d); font-size: 10px; line-height: 1.55; }
+@media (max-width: 560px) {
+  .room-occupants-preview { padding: 12px; }
+}

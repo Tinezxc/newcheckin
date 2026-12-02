@@ -4,7 +4,8 @@
 
    Requires:
      - window.supabaseClient from js/supabase-client.js
-     - Supabase RPC: get_room_availability
+     - Supabase RPC: get_room_availability_v2
+     - Read access to public.rooms for room status/type metadata
      - Edge Function: dynamic-responder
 
    Important behavior:
@@ -62,28 +63,16 @@
     const EDGE_FUNCTION = 'dynamic-responder';
     const ACTIVE_GROUP_KEY = 'cmdi_active_group_booking_id';
     const GENDER_LABEL = { male: 'Men', female: 'Women' };
-    // CMDI operational inventory: only these numbered rooms may be shown to clients.
-    // The database remains authoritative; this is a display/selection guard only.
-    const OPERATIONAL_ROOM_CAPS = new Map([
-        ...Array.from({ length: 11 }, (_, index) => [String(201 + index), 5]),
-        ...Array.from({ length: 11 }, (_, index) => [String(301 + index), 3])
-    ]);
-
-    function normalizeOperationalRooms(rows) {
-        if (!Array.isArray(rows)) return [];
-        return rows.flatMap(room => {
-            const number = String(room?.room_number ?? '').trim();
-            const expectedFloorCapacity = OPERATIONAL_ROOM_CAPS.get(number);
-            const floor = Number(room?.floor);
-            const configuredCapacity = Number(room?.capacity);
-            const inactive = room?.is_active === false || room?.is_active === 0 || String(room?.is_active).toLowerCase() === 'false';
-            if (!expectedFloorCapacity || inactive || floor !== (number.startsWith('2') ? 2 : 3)) return [];
-            if (!Number.isFinite(configuredCapacity) || configuredCapacity < 1) return [];
-            const capacity = Math.min(configuredCapacity, expectedFloorCapacity);
-            const occupants = Math.max(0, Math.min(capacity, Number(room?.occupants) || 0));
-            return [{ ...room, room_number: number, floor, capacity, occupants, is_active: true }];
-        }).sort((a, b) => a.floor - b.floor || a.room_number.localeCompare(b.room_number, undefined, { numeric: true }));
-    }
+    // CMDI Hotel has accommodation rooms on Floors 2 and 3 only.
+    const ALLOWED_ROOM_FLOORS = new Set([2, 3]);
+    const isSupportedRoom = room => ALLOWED_ROOM_FLOORS.has(Number(room?.floor));
+    const getRoomOccupants = room => Math.max(0, Number(room?.occupants) || 0);
+    const getRoomReservedBeds = room => Math.max(0, Number(room?.reserved_beds) || 0);
+    const getRoomCapacity = room => Math.max(0, Number(room?.capacity) || 0);
+    const getRoomFreeBeds = room => Math.max(
+        0,
+        getRoomCapacity(room) - getRoomOccupants(room) - getRoomReservedBeds(room)
+    );
     const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     let session = null;
@@ -98,6 +87,7 @@
     let countdownTimer = null;
     let groupHoldExpiresAt = null;
     let isReturningToRooms = false;
+    let occupantLookupToken = 0;
     let skeleton = { show() {}, hide() {} };
 
     /* ----------------------------------------------------------
@@ -236,10 +226,9 @@
             return;
         }
 
-        const freeBeds = Math.max(
-            0,
-            Number(selectedRoom.capacity) - Number(selectedRoom.occupants)
-        );
+        const freeBeds = getRoomFreeBeds(selectedRoom);
+        const reservedBeds = getRoomReservedBeds(selectedRoom);
+        const selectedRoomStatus = String(selectedRoom.status || '').toLowerCase();
 
         const state = getRoomState(selectedRoom);
 
@@ -273,17 +262,155 @@
         capacity.className = 'drawer-capacity-row';
 
         const freeText = document.createElement('strong');
-        freeText.textContent = `${freeBeds} ${freeBeds === 1 ? 'bed' : 'beds'} available`;
+        freeText.textContent = selectedRoomStatus === 'reserved'
+            ? 'Reserved by Front Desk'
+            : `${freeBeds} ${freeBeds === 1 ? 'bed' : 'beds'} available`;
 
         const totalText = document.createElement('span');
-        totalText.textContent = `${selectedRoom.capacity} total beds`;
+        totalText.textContent = `${getRoomOccupants(selectedRoom)} checked in · ${reservedBeds} reserved · ${getRoomCapacity(selectedRoom)} total`;
 
         capacity.append(freeText, totalText);
 
         const dots = createBedDots(selectedRoom);
         dots.classList.add('drawer-bed-dots');
 
-        selectedRoomSummary.append(top, description, capacity, dots);
+        const occupantsPanel = document.createElement('section');
+        occupantsPanel.className = 'room-occupants-preview';
+        occupantsPanel.dataset.roomOccupants = 'true';
+
+        const occupantsHeader = document.createElement('div');
+        occupantsHeader.className = 'room-occupants-heading';
+
+        const occupantsTitle = document.createElement('h3');
+        occupantsTitle.textContent = 'Currently in this room';
+
+        const occupantsNote = document.createElement('p');
+        occupantsNote.className = 'room-occupants-privacy';
+        occupantsNote.textContent = 'Names of currently checked-in trainees only. Pending bookings are not shown.';
+
+        const occupantsList = document.createElement('div');
+        occupantsList.className = 'room-occupants-list';
+        occupantsList.dataset.roomOccupantsList = 'true';
+        occupantsList.setAttribute('aria-live', 'polite');
+
+        const roomOccupants = getRoomOccupants(selectedRoom);
+        if (roomOccupants > 0) {
+            occupantsList.textContent = 'Checking current occupants…';
+        } else {
+            occupantsList.textContent = 'No current checked-in trainees.';
+        }
+
+        occupantsHeader.appendChild(occupantsTitle);
+        occupantsPanel.append(occupantsHeader, occupantsNote, occupantsList);
+
+        const reservationNote = document.createElement('p');
+        reservationNote.className = 'room-occupants-empty';
+        reservationNote.textContent = selectedRoomStatus === 'reserved'
+            ? 'This room is currently reserved by Front Desk and cannot be selected.'
+            : reservedBeds > 0
+                ? `${reservedBeds} bed(s) are reserved for approved room requests. These are not checked-in occupants.`
+                : 'No additional room reservations are recorded.';
+
+        selectedRoomSummary.append(top, description, capacity, dots, reservationNote, occupantsPanel);
+    }
+
+    function initialsForName(value) {
+        return String(value || 'CMDI Trainee')
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map(part => part[0].toUpperCase())
+            .join('') || 'CT';
+    }
+
+    function renderSelectedRoomOccupants(room, result) {
+        if (!selectedRoomSummary || !selectedRoom ||
+            String(selectedRoom.room_number) !== String(room.room_number)) return;
+
+        const list = selectedRoomSummary.querySelector('[data-room-occupants-list]');
+        if (!list) return;
+        list.replaceChildren();
+
+        if (result?.can_view_names !== true) {
+            const message = document.createElement('p');
+            message.className = 'room-occupants-empty';
+            message.textContent = result?.message || 'Occupant names are not available for this room.';
+            list.appendChild(message);
+            return;
+        }
+
+        const people = Array.isArray(result.occupants) ? result.occupants : [];
+        if (!people.length) {
+            const message = document.createElement('p');
+            message.className = 'room-occupants-empty';
+            message.textContent = result.message || 'No verified active check-in names are recorded for this room.';
+            list.appendChild(message);
+            return;
+        }
+
+        people.forEach(person => {
+            const row = document.createElement('div');
+            row.className = 'room-occupant-row';
+
+            const avatar = document.createElement('span');
+            avatar.className = 'room-occupant-avatar';
+            avatar.textContent = initialsForName(person.name);
+            avatar.setAttribute('aria-hidden', 'true');
+
+            const name = document.createElement('strong');
+            name.className = 'room-occupant-name';
+            name.textContent = person.name || 'CMDI Trainee';
+
+            row.append(avatar, name);
+            list.appendChild(row);
+        });
+
+        const unlisted = Math.max(0, Number(result.unlisted_occupants) || 0);
+        if (unlisted > 0) {
+            const note = document.createElement('p');
+            note.className = 'room-occupants-empty';
+            note.textContent = `${unlisted} occupant(s) have no individually linked name in the active stay records. Ask Front Desk to verify.`;
+            list.appendChild(note);
+        } else if (result.message) {
+            const note = document.createElement('p');
+            note.className = 'room-occupants-empty';
+            note.textContent = result.message;
+            list.appendChild(note);
+        }
+    }
+
+    async function loadSelectedRoomOccupants(room) {
+        if (!room || !selectedRoomSummary) return;
+        const requestToken = ++occupantLookupToken;
+        const roomNumber = String(room.room_number);
+        const list = selectedRoomSummary.querySelector('[data-room-occupants-list]');
+        if (!list) return;
+
+        const roomOccupants = getRoomOccupants(room);
+        if (roomOccupants <= 0) {
+            list.textContent = 'No current checked-in trainees.';
+            return;
+        }
+
+        list.textContent = 'Loading names of current occupants…';
+        try {
+            const { data, error } = await db.rpc('get_room_occupants_for_selection', {
+                p_room_number: roomNumber
+            });
+            if (requestToken !== occupantLookupToken ||
+                !selectedRoom || String(selectedRoom.room_number) !== roomNumber) return;
+            if (error) throw error;
+            if (!data || data.ok !== true) {
+                throw new Error(data?.message || 'The occupant list could not be verified.');
+            }
+            renderSelectedRoomOccupants(room, data);
+        } catch (error) {
+            console.error('[CMDI Choose Room] Occupant lookup failed:', error);
+            if (requestToken !== occupantLookupToken ||
+                !selectedRoom || String(selectedRoom.room_number) !== roomNumber) return;
+            list.textContent = error.message || 'Current occupant names are temporarily unavailable. Please contact Front Desk.';
+        }
     }
 
     function parseInviteeEmails() {
@@ -485,8 +612,16 @@
             };
         }
 
+        if (!getRoomState(selectedRoom).selectable) {
+            return {
+                ok: false,
+                emails,
+                message: 'This room is not available for booking. You can still view its current occupants, but choose an eligible room to continue.'
+            };
+        }
+
         const groupSize = emails.length + 1;
-        const freeBeds = Number(selectedRoom.capacity) - Number(selectedRoom.occupants);
+        const freeBeds = getRoomFreeBeds(selectedRoom);
 
         if (groupSize > Number(selectedRoom.capacity)) {
             return {
@@ -546,7 +681,7 @@
         }
 
         if (bookingMode === 'individual') {
-            confirmBtn.disabled = !myGender;
+            confirmBtn.disabled = !myGender || !getRoomState(selectedRoom).selectable;
             confirmBtn.textContent = 'Confirm Selection';
             return;
         }
@@ -587,16 +722,44 @@
        ---------------------------------------------------------- */
 
     function getRoomState(room) {
-        const taken = Number(room.occupants || 0);
-        const capacity = Number(room.capacity || 0);
+        if (!isSupportedRoom(room)) {
+            return { label: 'Floor unavailable', cls: 'status-full', selectable: false };
+        }
+
+        const occupants = getRoomOccupants(room);
+        const reservedBeds = getRoomReservedBeds(room);
+        const capacity = getRoomCapacity(room);
+        const committedBeds = occupants + reservedBeds;
         const roomGender = room.room_gender;
+        const roomStatus = String(room.status || '').trim().toLowerCase();
         const isMine = pendingRoom && String(room.room_number) === String(pendingRoom);
 
         if (isMine) {
             return { label: 'Your request', cls: 'status-available', selectable: false };
         }
 
-        if (taken >= capacity) {
+        // A Front Desk reserved room is always visible but never selectable.
+        if (roomStatus === 'reserved') {
+            return { label: 'Reserved', cls: 'status-reserved', selectable: false };
+        }
+
+        // Only clean/occupied rooms are candidates. Other maintenance states stay disabled.
+        if (['vacant-dirty', 'cleaning', 'maintenance', 'inactive', 'out-of-service'].includes(roomStatus)) {
+            const labels = {
+                'vacant-dirty': 'Needs cleaning',
+                cleaning: 'Cleaning',
+                maintenance: 'Maintenance',
+                inactive: 'Unavailable',
+                'out-of-service': 'Unavailable'
+            };
+            return { label: labels[roomStatus] || 'Unavailable', cls: 'status-full', selectable: false };
+        }
+
+        if (roomStatus === 'occupied' && occupants === 0 && reservedBeds === 0) {
+            return { label: 'Needs review', cls: 'status-full', selectable: false };
+        }
+
+        if (committedBeds >= capacity) {
             return { label: 'Full', cls: 'status-full', selectable: false };
         }
 
@@ -604,7 +767,7 @@
             return { label: 'Set sex first', cls: 'status-full', selectable: false };
         }
 
-        if (taken > 0 && roomGender && roomGender !== myGender) {
+        if (committedBeds > 0 && roomGender && roomGender !== myGender) {
             return {
                 label: `${GENDER_LABEL[roomGender] || 'Other'} only`,
                 cls: roomGender === 'male' ? 'status-men' : 'status-women',
@@ -612,10 +775,18 @@
             };
         }
 
-        if (taken > 0 && roomGender) {
+        if (committedBeds > 0 && roomGender) {
             return {
-                label: `Available · ${GENDER_LABEL[roomGender] || 'Shared'} only`,
+                label: `${getRoomFreeBeds(room)} bed(s) available · ${GENDER_LABEL[roomGender] || 'Shared'} only`,
                 cls: roomGender === 'male' ? 'status-men' : 'status-women',
+                selectable: true
+            };
+        }
+
+        if (reservedBeds > 0) {
+            return {
+                label: `${getRoomFreeBeds(room)} bed(s) available · ${reservedBeds} reserved`,
+                cls: 'status-available',
                 selectable: true
             };
         }
@@ -627,23 +798,104 @@
         const wrap = document.createElement('div');
         wrap.className = 'room-beds';
 
-        const capacity = Math.max(0, Math.min(20, Number(room.capacity) || 0));
-        const occupants = Math.max(0, Number(room.occupants) || 0);
+        const capacity = Math.max(0, Math.min(20, getRoomCapacity(room)));
+        const occupants = getRoomOccupants(room);
+        const reservedBeds = getRoomReservedBeds(room);
 
         for (let i = 0; i < capacity; i++) {
             const dot = document.createElement('span');
-            dot.className = 'bed-dot' + (i < occupants ? ' taken' : '');
+            if (i < occupants) {
+                dot.className = 'bed-dot taken';
+            } else if (i < occupants + reservedBeds) {
+                dot.className = 'bed-dot reserved';
+            } else {
+                dot.className = 'bed-dot';
+            }
             wrap.appendChild(dot);
         }
 
         return wrap;
     }
 
+    async function fetchRoomAvailability() {
+        // v2 returns actual active-stay occupants and reservation claims separately.
+        const { data: availability, error: availabilityError } =
+            await db.rpc('get_room_availability_v2');
+
+        if (availabilityError) throw availabilityError;
+        if (!Array.isArray(availability)) {
+            throw new Error('The room availability service returned an unexpected response.');
+        }
+
+        // v2 intentionally returns counts, while rooms stores the operational status
+        // needed to display a status-only reservation such as Room 202.
+        const { data: roomMetadata, error: metadataError } = await db
+            .from('rooms')
+            .select('room_number,floor,capacity,type,status,is_active')
+            .eq('is_active', true)
+            .in('floor', [2, 3]);
+
+        if (metadataError) {
+            throw new Error(
+                'Room status could not be verified. The client account needs read access to public.rooms, or the availability RPC must return room status. ' +
+                metadataError.message
+            );
+        }
+        if (!Array.isArray(roomMetadata) || roomMetadata.length === 0) {
+            throw new Error(
+                'No room status metadata was returned. Check the client SELECT policy on public.rooms or update the availability RPC to return room status.'
+            );
+        }
+
+        const metaByNumber = new Map(
+            (Array.isArray(roomMetadata) ? roomMetadata : []).map(room => [
+                String(room.room_number), room
+            ])
+        );
+
+        const merged = new Map();
+        availability.forEach(room => {
+            const key = String(room.room_number);
+            const meta = metaByNumber.get(key);
+
+            // Ignore any inactive or unlisted room returned by the count RPC.
+            if (!meta || meta.is_active !== true) return;
+
+            merged.set(key, {
+                ...room,
+                status: String(meta.status || '').toLowerCase(),
+                type: meta.type || 'Standard Shared Room',
+                floor: Number(meta.floor),
+                capacity: Number(meta.capacity) || 0
+            });
+        });
+
+        // Add reserved-only rooms missing from the count RPC. They are display-only.
+        (Array.isArray(roomMetadata) ? roomMetadata : []).forEach(meta => {
+            const key = String(meta.room_number);
+            if (String(meta.status || '').toLowerCase() === 'reserved' && !merged.has(key)) {
+                merged.set(key, {
+                    room_number: key,
+                    floor: Number(meta.floor),
+                    capacity: Number(meta.capacity) || 0,
+                    occupants: 0,
+                    reserved_beds: 0,
+                    room_gender: null,
+                    status: 'reserved',
+                    type: meta.type || 'Standard Shared Room'
+                });
+            }
+        });
+
+        return [...merged.values()].filter(isSupportedRoom);
+    }
+
     function renderRooms(rooms) {
         roomGrid.replaceChildren();
         const floors = new Map();
+        const displayRooms = (Array.isArray(rooms) ? rooms : []).filter(isSupportedRoom);
 
-        rooms.forEach(room => {
+        displayRooms.forEach(room => {
             const floor = Number(room.floor);
             if (!floors.has(floor)) floors.set(floor, []);
             floors.get(floor).push(room);
@@ -657,22 +909,29 @@
             heading.className = 'floor-heading';
 
             const title = document.createElement('span');
-            title.textContent = `Floor ${floor} · ${floor === 2 ? 'Maximum 5 occupants per room' : 'Maximum 3 occupants per room'}`;
+            title.textContent = `Floor ${floor}`;
 
             const count = document.createElement('small');
-            count.textContent = `${open} of ${list.length} rooms available · ${floor === 2 ? '5 max / room' : '3 max / room'}`;
+            count.textContent = `${open} of ${list.length} rooms open to you`;
 
             heading.append(title, count);
             roomGrid.appendChild(heading);
 
             list.forEach(room => {
                 const state = getRoomState(room);
-                const free = Math.max(0, Number(room.capacity) - Number(room.occupants));
+                const free = getRoomFreeBeds(room);
+                const occupants = getRoomOccupants(room);
+                const reservedBeds = getRoomReservedBeds(room);
+                const roomStatus = String(room.status || '').toLowerCase();
 
                 const card = document.createElement('button');
                 card.type = 'button';
                 card.className = 'room-card' + (state.selectable ? '' : ' unavailable');
-                card.disabled = !state.selectable || Boolean(activeGroupId);
+                // Full or incompatible rooms remain inspectable so a new client can
+                // see the room details. Booking eligibility is enforced by the
+                // confirm-button and server-side booking checks.
+                card.disabled = Boolean(activeGroupId);
+                card.setAttribute('aria-disabled', String(!state.selectable));
                 card.setAttribute(
                     'aria-pressed',
                     String(selectedRoom?.room_number === room.room_number)
@@ -688,7 +947,9 @@
 
                 const info = document.createElement('span');
                 info.className = 'room-info';
-                info.textContent = `Floor ${room.floor} · ${free} of ${room.capacity} beds free`;
+                info.textContent = roomStatus === 'reserved'
+                    ? `Floor ${room.floor} · Reserved by Front Desk`
+                    : `${occupants} checked in · ${reservedBeds} reserved · ${free} of ${room.capacity} beds free`;
 
                 const status = document.createElement('span');
                 status.className = `room-status ${state.cls}`;
@@ -696,14 +957,15 @@
 
                 card.append(number, info, createBedDots(room), status);
 
-                if (state.selectable) {
+                if (!activeGroupId) {
                     card.addEventListener('click', () => {
                         selectedRoom = room;
-                        renderRooms(rooms);
+                        renderRooms(displayRooms);
                         updateSelectedRoomSummary();
                         updateGroupSummary();
                         updateConfirmButton();
                         openRoomDrawer();
+                        loadSelectedRoomOccupants(room);
                     });
                 }
 
@@ -717,7 +979,14 @@
         confirmBtn.disabled = true;
         skeleton.show(roomGrid, { count: 6, type: 'cards' });
 
-        const { data: rooms, error } = await db.rpc('get_room_availability');
+        let rooms = null;
+        let error = null;
+
+        try {
+            rooms = await fetchRoomAvailability();
+        } catch (loadError) {
+            error = loadError;
+        }
 
         skeleton.hide(roomGrid);
         roomGrid.replaceChildren();
@@ -748,22 +1017,25 @@
         if (error) {
             let message = 'Could not load rooms: ' + error.message;
             if (/function|schema cache|does not exist/i.test(error.message)) {
-                message += ' — check that get_room_availability() is installed in Supabase.';
+                message += ' — check that get_room_availability_v2() is installed in Supabase.';
             }
             renderInlineNotice(message, 'error');
             return;
         }
 
-        const operationalRooms = normalizeOperationalRooms(rooms);
-        if (!operationalRooms.length) {
+        const hotelRooms = Array.isArray(rooms)
+            ? rooms.filter(isSupportedRoom)
+            : [];
+
+        if (hotelRooms.length === 0) {
             renderInlineNotice(
-                'No operational rooms are currently available. CMDI room inventory is limited to Rooms 201–211 on Floor 2 and Rooms 301–311 on Floor 3. Please contact the front desk if this appears incorrect.',
+                'No rooms on Floors 2 or 3 are currently available to display. Please contact the front desk.',
                 'error'
             );
             return;
         }
 
-        renderRooms(operationalRooms);
+        renderRooms(hotelRooms);
         updateSelectedRoomSummary();
         updateGroupSummary();
         updateConfirmButton();
@@ -828,6 +1100,9 @@
     async function submitIndividualBooking() {
         if (!selectedRoom) {
             throw new Error('Please select a room first.');
+        }
+        if (!getRoomState(selectedRoom).selectable) {
+            throw new Error('This room is not available for booking. Please select an eligible room.');
         }
 
         confirmBtn.disabled = true;
