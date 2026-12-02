@@ -13,6 +13,41 @@
 <link rel="stylesheet" href="CSS/notification.css">
 <link rel="stylesheet" href="CSS/staff-qr-scanner.css">
 <link rel="stylesheet" href="CSS/staff-qr-actions.css">
+<style>
+  /* Full-frame QR preview: no fixed center box or decorative targeting frame. */
+  .qr-reader-shell {
+    width: 100%;
+    overflow: hidden;
+    background: #101b16;
+  }
+  #qrReader.qr-reader {
+    width: 100% !important;
+    min-height: 280px;
+    overflow: hidden;
+    border: 0;
+    background: #101b16;
+  }
+  #qrReader video {
+    display: block;
+    width: 100% !important;
+    max-width: 100%;
+    height: auto !important;
+    object-fit: contain;
+  }
+  #qrReader canvas {
+    max-width: 100%;
+  }
+  #qrReader #qr-shaded-region {
+    display: none !important;
+  }
+  .qr-reader-shell::before,
+  .qr-reader-shell::after,
+  #qrReader::before,
+  #qrReader::after {
+    content: none !important;
+    display: none !important;
+  }
+</style>
 </head>
 <body>
 <div class="dashboard-layout">
@@ -79,7 +114,7 @@
                         <div class="qr-reader-placeholder" id="readerPlaceholder">
                             <div class="qr-frame-icon" aria-hidden="true"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"></path><rect x="8" y="8" width="8" height="8" rx="1"></rect><path d="M10 10h4v4h-4z"></path></svg></div>
                             <strong>Camera is ready</strong>
-                            <span>Press Start camera to allow access.</span>
+                            <span>Press Start camera. The full camera view will scan automatically.</span>
                         </div>
                     </div>
                     <div class="qr-camera-controls">

@@ -1,0 +1,7 @@
+/* CMDI Staff QR Scanner — full-frame camera preview */
+.qr-reader-shell { width: 100%; overflow: hidden; background: #101b16; }
+#qrReader.qr-reader { width: 100% !important; min-height: 280px; overflow: hidden; border: 0; background: #101b16; }
+#qrReader video { display: block; width: 100% !important; max-width: 100%; height: auto !important; object-fit: contain; }
+#qrReader canvas { max-width: 100%; }
+#qrReader #qr-shaded-region { display: none !important; }
+.qr-reader-shell::before, .qr-reader-shell::after, #qrReader::before, #qrReader::after { content: none !important; display: none !important; }

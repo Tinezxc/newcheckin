@@ -452,7 +452,7 @@
             state.cameraRunning = true;
             await state.scanner.start(
                 cameraId,
-                { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1 },
+                { fps: 10 }, // Full-frame scanning: qrbox is intentionally omitted.
                 handleDecodedPayload,
                 () => { /* No QR in this frame; keep scanning. */ }
             );
