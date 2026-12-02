@@ -208,7 +208,6 @@
 
   async function submitTransfer(event) {
     event.preventDefault();
-    if (!db) db = await getDatabase();
 
     const button = $('submitTransferRequest');
     const target = $('transferTargetRoom')?.value;
@@ -224,6 +223,8 @@
     }
 
     try {
+      // Initialize Supabase inside the guarded block so failures are shown on the page.
+      if (!db) db = await getDatabase();
       const { data, error } = await db.rpc('request_client_room_transfer', {
         p_target_room: target,
         p_reason: $('transferReason')?.value.trim() || null
