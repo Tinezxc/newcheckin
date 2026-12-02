@@ -1,20 +1,55 @@
 /* ==========================================================
    HAVEN — Register page (Supabase)
+   No Trainee / Guest ID field or Registration ID metadata.
    ========================================================== */
 document.addEventListener('DOMContentLoaded', () => {
+    'use strict';
 
     const form = document.getElementById('registerForm');
     const checkinInput = document.getElementById('checkin');
     const registerBtn = document.getElementById('registerBtn');
+
+    if (!form) {
+        console.error('[CMDI Registration] #registerForm was not found.');
+        return;
+    }
 
     /* ==========================================
        1) CHECK-IN DATE — smart input behaviour
        ========================================== */
     function formatDisplay(dateStr) {
         if (!dateStr) return '';
-        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
-        if (m) return `${m[2]}/${m[3]}/${m[1]}`;
+
+        const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+        if (iso) return `${iso[2]}/${iso[3]}/${iso[1]}`;
+
         return dateStr;
+    }
+
+    function toIsoDate(value) {
+        if (!value) return null;
+
+        // Native date input value.
+        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+
+        // Display format: MM/DD/YYYY.
+        const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+        if (!match) return null;
+
+        const month = Number(match[1]);
+        const day = Number(match[2]);
+        const year = Number(match[3]);
+        const date = new Date(Date.UTC(year, month - 1, day));
+
+        if (
+            date.getUTCFullYear() !== year ||
+            date.getUTCMonth() !== month - 1 ||
+            date.getUTCDate() !== day
+        ) {
+            return null;
+        }
+
+        return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
 
     if (checkinInput) {
@@ -26,19 +61,20 @@ document.addEventListener('DOMContentLoaded', () => {
             if (current) {
                 const parts = current.split('/');
                 if (parts.length === 3) {
-                    checkinInput.value = `${parts[2]}-${parts[0]}-${parts[1]}`;
+                    checkinInput.value = `${parts[2]}-${parts[0].padStart(2, '0')}-${parts[1].padStart(2, '0')}`;
                 }
             }
+
             checkinInput.type = 'date';
             if (typeof checkinInput.showPicker === 'function') {
-                try { checkinInput.showPicker(); } catch (e) { /* ignore */ }
+                try { checkinInput.showPicker(); } catch (_) { /* Browser may block picker. */ }
             }
         });
 
         checkinInput.addEventListener('blur', () => {
-            const v = checkinInput.value;
+            const value = checkinInput.value;
             checkinInput.type = 'text';
-            checkinInput.value = formatDisplay(v);
+            checkinInput.value = formatDisplay(value);
         });
     }
 
@@ -47,20 +83,22 @@ document.addEventListener('DOMContentLoaded', () => {
        ========================================== */
     const capFields = ['fullname', 'institution', 'branch', 'unit', 'address'];
 
-    function capitalizeFirst(str) {
-        const s = str.replace(/^\s+/, '');
-        return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+    function capitalizeFirst(value) {
+        const text = value.replace(/^\s+/, '');
+        return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
     }
 
-    function capitalizeWords(str) {
-        return str
+    function capitalizeWords(value) {
+        return value
             .replace(/^\s+/, '')
             .toLowerCase()
-            .replace(/(^|[\s'-])([a-z])/g, (m, sep, ch) => sep + ch.toUpperCase());
+            .replace(/(^|[\s'-])([a-z])/g, (match, separator, character) => separator + character.toUpperCase());
     }
 
     function formatCase(fieldId, value) {
-        return fieldId === 'fullname' ? capitalizeWords(value) : capitalizeFirst(value);
+        return fieldId === 'fullname'
+            ? capitalizeWords(value)
+            : capitalizeFirst(value);
     }
 
     capFields.forEach((fieldId) => {
@@ -71,7 +109,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const start = input.selectionStart;
             const end = input.selectionEnd;
             input.value = formatCase(fieldId, input.value);
-            input.setSelectionRange(start, end);
+
+            if (typeof start === 'number' && typeof end === 'number') {
+                input.setSelectionRange(start, end);
+            }
         });
 
         input.addEventListener('blur', () => {
@@ -82,44 +123,40 @@ document.addEventListener('DOMContentLoaded', () => {
     /* ==========================================
        3) PASSWORD STRENGTH
        ========================================== */
-    function getPasswordError(pw) {
-        if (pw.length < 8)            return 'Password must be at least 8 characters.';
-        if (/\s/.test(pw))            return 'Password cannot contain spaces.';
-        if (!/[a-z]/.test(pw))        return 'Add at least one lowercase letter.';
-        if (!/[A-Z]/.test(pw))        return 'Add at least one uppercase letter.';
-        if (!/\d/.test(pw))           return 'Add at least one number.';
-        if (!/[^A-Za-z0-9]/.test(pw)) return 'Add at least one special character (e.g. ! @ # $).';
-        if (/(.)\1\1/.test(pw))       return 'Avoid repeating the same character 3 times in a row.';
-        if (/password|qwerty|123456|abc123|letmein|admin/i.test(pw))
-                                      return 'Password is too common. Choose something less predictable.';
+    function getPasswordError(password) {
+        if (password.length < 8) return 'Password must be at least 8 characters.';
+        if (/\s/.test(password)) return 'Password cannot contain spaces.';
+        if (!/[a-z]/.test(password)) return 'Add at least one lowercase letter.';
+        if (!/[A-Z]/.test(password)) return 'Add at least one uppercase letter.';
+        if (!/\d/.test(password)) return 'Add at least one number.';
+        if (!/[^A-Za-z0-9]/.test(password)) return 'Add at least one special character (e.g. ! @ # $).';
+        if (/(.)\1\1/.test(password)) return 'Avoid repeating the same character 3 times in a row.';
+        if (/password|qwerty|123456|abc123|letmein|admin/i.test(password)) {
+            return 'Password is too common. Choose something less predictable.';
+        }
         return '';
     }
 
-    function getStrengthLevel(pw) {
-        if (!pw) return 0;
+    function getStrengthLevel(password) {
+        if (!password) return 0;
+
         let score = 0;
-        if (pw.length >= 8)  score++;
-        if (pw.length >= 12) score++;
-        if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
-        if (/\d/.test(pw)) score++;
-        if (/[^A-Za-z0-9]/.test(pw)) score++;
-        if (getPasswordError(pw)) return Math.max(1, Math.min(score, 2));
+        if (password.length >= 8) score++;
+        if (password.length >= 12) score++;
+        if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score++;
+        if (/\d/.test(password)) score++;
+        if (/[^A-Za-z0-9]/.test(password)) score++;
+
+        if (getPasswordError(password)) return Math.max(1, Math.min(score, 2));
         return score >= 5 ? 4 : 3;
     }
 
     /* ==========================================
        4) FIELD VALIDATION
+       Trainee / Guest ID validation removed.
        ========================================== */
     const rules = {
-        'trainee-id': {
-            required: true,
-            pattern: /^[A-Za-z0-9\-_]{3,}$/,
-            messages: {
-                required: 'Trainee / Guest ID is required.',
-                pattern: 'Use at least 3 letters, numbers, hyphens or underscores.'
-            }
-        },
-        'fullname': {
+        fullname: {
             required: true,
             minLength: 2,
             messages: {
@@ -127,7 +164,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 minLength: 'Please enter your full name.'
             }
         },
-        'email': {
+        email: {
             required: true,
             pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
             messages: {
@@ -135,10 +172,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 pattern: 'Please enter a valid email address.'
             }
         },
-        'institution': { required: true, messages: { required: 'Institution is required.' } },
-        'branch':      { required: true, messages: { required: 'Branch is required.' } },
-        'unit':        { required: true, messages: { required: 'Unit is required.' } },
-        'contact': {
+        institution: {
+            required: true,
+            messages: { required: 'Institution is required.' }
+        },
+        branch: {
+            required: true,
+            messages: { required: 'Branch is required.' }
+        },
+        unit: {
+            required: true,
+            messages: { required: 'Unit is required.' }
+        },
+        contact: {
             required: true,
             pattern: /^[\d\s+\-()]{7,}$/,
             messages: {
@@ -146,26 +192,26 @@ document.addEventListener('DOMContentLoaded', () => {
                 pattern: 'Please enter a valid phone number.'
             }
         },
-        'address': { required: true, messages: { required: 'Address is required.' } },
-        'sex': {
+        address: {
             required: true,
-            validate: (v) => ['Male', 'Female'].includes(v) || 'Please select Male or Female.',
+            messages: { required: 'Address is required.' }
+        },
+        sex: {
+            required: true,
+            validate: (value) => ['Male', 'Female'].includes(value) || 'Please select Male or Female.',
             messages: { required: 'Sex is required.' }
         },
-        'checkin': {
+        checkin: {
             required: true,
-            validate: (v) => {
-                const d = new Date(v);
-                return !isNaN(d.getTime());
-            },
+            validate: (value) => Boolean(toIsoDate(value)),
             messages: {
                 required: 'Check-in date is required.',
-                validate: 'Please enter a valid date.'
+                validate: 'Please enter a valid date in MM/DD/YYYY format.'
             }
         },
-        'password': {
+        password: {
             required: true,
-            validate: (v) => getPasswordError(v) || true,
+            validate: (value) => getPasswordError(value) || true,
             messages: { required: 'Password is required.' }
         },
         'confirm-password': {
@@ -179,20 +225,24 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     function showError(fieldId, message) {
-        const group = document.getElementById(fieldId)?.closest('.form-group');
-        const err = document.querySelector(`[data-error-for="${fieldId}"]`);
+        const input = document.getElementById(fieldId);
+        const group = input?.closest('.form-group');
+        const errorElement = document.querySelector(`[data-error-for="${fieldId}"]`);
         if (group) group.classList.add('error');
-        if (err) err.textContent = message || '';
+        if (errorElement) errorElement.textContent = message || '';
     }
+
     function clearError(fieldId) {
-        const group = document.getElementById(fieldId)?.closest('.form-group');
-        const err = document.querySelector(`[data-error-for="${fieldId}"]`);
+        const input = document.getElementById(fieldId);
+        const group = input?.closest('.form-group');
+        const errorElement = document.querySelector(`[data-error-for="${fieldId}"]`);
         if (group) group.classList.remove('error');
-        if (err) err.textContent = '';
+        if (errorElement) errorElement.textContent = '';
     }
+
     function clearAllErrors() {
-        document.querySelectorAll('.form-group').forEach((g) => g.classList.remove('error'));
-        document.querySelectorAll('.error-msg').forEach((e) => (e.textContent = ''));
+        document.querySelectorAll('.form-group').forEach((group) => group.classList.remove('error'));
+        document.querySelectorAll('.error-msg').forEach((element) => { element.textContent = ''; });
     }
 
     function validateField(fieldId) {
@@ -207,16 +257,22 @@ document.addEventListener('DOMContentLoaded', () => {
             showError(fieldId, rule.messages.required);
             return false;
         }
-        if (!value) { clearError(fieldId); return true; }
+
+        if (!value) {
+            clearError(fieldId);
+            return true;
+        }
 
         if (rule.minLength && value.length < rule.minLength) {
             showError(fieldId, rule.messages.minLength);
             return false;
         }
+
         if (rule.pattern && !rule.pattern.test(value)) {
             showError(fieldId, rule.messages.pattern);
             return false;
         }
+
         if (rule.validate) {
             const result = rule.validate(value);
             if (result !== true) {
@@ -224,9 +280,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 return false;
             }
         }
+
         if (rule.matchField) {
-            const other = document.getElementById(rule.matchField);
-            if (other && value !== other.value) {
+            const otherField = document.getElementById(rule.matchField);
+            if (otherField && value !== otherField.value) {
                 showError(fieldId, rule.messages.matchField);
                 return false;
             }
@@ -237,18 +294,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function validateForm() {
-        capFields.forEach((id) => {
-            const el = document.getElementById(id);
-            if (el) el.value = formatCase(id, el.value).trim();
+        capFields.forEach((fieldId) => {
+            const input = document.getElementById(fieldId);
+            if (input) input.value = formatCase(fieldId, input.value).trim();
         });
 
         clearAllErrors();
+
         let firstInvalid = null;
         Object.keys(rules).forEach((fieldId) => {
             if (!validateField(fieldId) && !firstInvalid) {
                 firstInvalid = document.getElementById(fieldId);
             }
         });
+
         if (firstInvalid) firstInvalid.focus();
         return !firstInvalid;
     }
@@ -259,12 +318,13 @@ document.addEventListener('DOMContentLoaded', () => {
     Object.keys(rules).forEach((fieldId) => {
         const input = document.getElementById(fieldId);
         if (!input) return;
+
         input.addEventListener('blur', () => validateField(fieldId));
         input.addEventListener('input', () => {
             const group = input.closest('.form-group');
-            if (group && group.classList.contains('error')) validateField(fieldId);
+            if (group?.classList.contains('error')) validateField(fieldId);
         });
-        // <select> fires "change" — make sure the error clears right after picking
+
         if (input.tagName === 'SELECT') {
             input.addEventListener('change', () => validateField(fieldId));
         }
@@ -286,28 +346,28 @@ document.addEventListener('DOMContentLoaded', () => {
     if (passwordInput && meter) {
         passwordInput.addEventListener('input', () => {
             const level = getStrengthLevel(passwordInput.value);
-            meter.dataset.level = level;
+            meter.dataset.level = String(level);
             if (meterLabel) meterLabel.textContent = level ? strengthLabels[level] : '';
         });
     }
 
-    const pwChecks = {
-        len:      (pw) => pw.length >= 8,
-        upper:    (pw) => /[A-Z]/.test(pw),
-        lower:    (pw) => /[a-z]/.test(pw),
-        number:   (pw) => /\d/.test(pw),
-        special:  (pw) => /[^A-Za-z0-9\s]/.test(pw),
-        nospace:  (pw) => !/\s/.test(pw),
-        norepeat: (pw) => !/(.)\1\1/.test(pw),
-        common:   (pw) => !/password|qwerty|123456|abc123|letmein|admin/i.test(pw)
+    const passwordChecks = {
+        len: (password) => password.length >= 8,
+        upper: (password) => /[A-Z]/.test(password),
+        lower: (password) => /[a-z]/.test(password),
+        number: (password) => /\d/.test(password),
+        special: (password) => /[^A-Za-z0-9\s]/.test(password),
+        nospace: (password) => !/\s/.test(password),
+        norepeat: (password) => !/(.)\1\1/.test(password),
+        common: (password) => !/password|qwerty|123456|abc123|letmein|admin/i.test(password)
     };
 
-    function updateChecklist(pw) {
-        document.querySelectorAll('.pw-checklist li').forEach((li) => {
-            const test = pwChecks[li.dataset.rule];
+    function updateChecklist(password) {
+        document.querySelectorAll('.pw-checklist li').forEach((item) => {
+            const test = passwordChecks[item.dataset.rule];
             if (!test) return;
-            li.classList.toggle('met', !!pw && test(pw));
-            li.classList.toggle('unmet', !!pw && !test(pw));
+            item.classList.toggle('met', Boolean(password) && test(password));
+            item.classList.toggle('unmet', Boolean(password) && !test(password));
         });
     }
 
@@ -315,102 +375,101 @@ document.addEventListener('DOMContentLoaded', () => {
         passwordInput.addEventListener('input', () => updateChecklist(passwordInput.value));
     }
 
-    const pwHelp = document.getElementById('pwHelp');
-    if (passwordInput && pwHelp) {
-        const openHelp = () => pwHelp.classList.add('open');
+    const passwordHelp = document.getElementById('pwHelp');
+    if (passwordInput && passwordHelp) {
+        const openHelp = () => passwordHelp.classList.add('open');
         passwordInput.addEventListener('focus', openHelp);
         passwordInput.addEventListener('input', openHelp);
         passwordInput.addEventListener('blur', () => {
-            if (!passwordInput.value) pwHelp.classList.remove('open');
+            if (!passwordInput.value) passwordHelp.classList.remove('open');
         });
     }
 
-    document.querySelectorAll('.toggle-pw').forEach((btn) => {
-        const input = document.getElementById(btn.dataset.target);
+    document.querySelectorAll('.toggle-pw').forEach((button) => {
+        const input = document.getElementById(button.dataset.target);
         if (!input) return;
-        btn.addEventListener('mousedown', (e) => e.preventDefault());
-        btn.addEventListener('click', () => {
-            const show = input.type === 'password';
-            input.type = show ? 'text' : 'password';
-            btn.classList.toggle('is-visible', show);
-            btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-            btn.setAttribute('aria-pressed', String(show));
+
+        button.addEventListener('mousedown', (event) => event.preventDefault());
+        button.addEventListener('click', () => {
+            const shouldShow = input.type === 'password';
+            input.type = shouldShow ? 'text' : 'password';
+            button.classList.toggle('is-visible', shouldShow);
+            button.setAttribute('aria-label', shouldShow ? 'Hide password' : 'Show password');
+            button.setAttribute('aria-pressed', String(shouldShow));
         });
     });
 
     /* ==========================================
-       6) FORM SUBMIT — SUPABASE AUTH + REDIRECT TO OTP
+       6) FORM SUBMIT — SUPABASE AUTH + OTP REDIRECT
+       Guest / Registration ID metadata removed.
        ========================================== */
-    form?.addEventListener('submit', async (e) => {
-        e.preventDefault();
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
 
         if (!validateForm()) {
             const card = document.querySelector('.register-card');
             if (card) {
                 card.classList.add('shake');
-                setTimeout(() => card.classList.remove('shake'), 400);
+                window.setTimeout(() => card.classList.remove('shake'), 400);
             }
             return;
         }
 
-        const label = registerBtn.querySelector('.btn-label');
-        const spinner = registerBtn.querySelector('.btn-spinner');
-        registerBtn.disabled = true;
+        if (!window.supabaseClient?.auth) {
+            alert('Registration service is unavailable. Please refresh the page and try again.');
+            return;
+        }
+
+        const label = registerBtn?.querySelector('.btn-label');
+        const spinner = registerBtn?.querySelector('.btn-spinner');
+
+        if (registerBtn) registerBtn.disabled = true;
         if (label) label.hidden = true;
         if (spinner) spinner.hidden = false;
 
         try {
-            const f = document.getElementById('registerForm');
-            const get = (id) => (f?.querySelector(`#${id}`)?.value || '').trim();
-            const getPw = () => f?.querySelector('#password')?.value || '';
+            const getValue = (id) => (form.querySelector(`#${id}`)?.value || '').trim();
+            const getPassword = () => form.querySelector('#password')?.value || '';
+            const email = getValue('email');
+            const checkIn = toIsoDate(getValue('checkin'));
 
-            const loginId = get('trainee-id');
-            const email = get('email'); 
-            
-            const numMatch = /(\d+)$/.exec(loginId);
-            const guestId = numMatch ? `TR-${numMatch[1].padStart(4, '0')}` : `TR-${Date.now()}`;
-
-            let checkIn = get('checkin');
-            const mdY = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(checkIn);
-            if (mdY) {
-                checkIn = `${mdY[3]}-${mdY[1].padStart(2, '0')}-${mdY[2].padStart(2, '0')}`;
+            if (!checkIn) {
+                showError('checkin', 'Please enter a valid check-in date.');
+                document.getElementById('checkin')?.focus();
+                return;
             }
 
-            // Create the user in Supabase Auth
-            const { data: authData, error: authError } =
-                await window.supabaseClient.auth.signUp({
-                    email: email,
-                    password: getPw(),
-                    options: {
-                        data: {
-                            role: 'client',
-                            full_name: get('fullname'),
-                            guest_id: guestId,
-                            reg_id: loginId,
-                            phone: get('contact'),
-                            institution: get('institution'),
-                            branch: get('branch'),
-                            gender: get('sex'),
-                            unit: get('unit'),
-                            address: get('address'),
-                            check_in: checkIn || null
-                        }
+            // Create the user in Supabase Auth. No guest_id or reg_id is generated or submitted.
+            const { error: authError } = await window.supabaseClient.auth.signUp({
+                email,
+                password: getPassword(),
+                options: {
+                    data: {
+                        role: 'client',
+                        full_name: getValue('fullname'),
+                        phone: getValue('contact'),
+                        institution: getValue('institution'),
+                        branch: getValue('branch'),
+                        gender: getValue('sex'),
+                        unit: getValue('unit'),
+                        address: getValue('address'),
+                        check_in: checkIn
                     }
-                });
+                }
+            });
 
             if (authError) throw authError;
 
-            // Save email to session storage for the OTP page
+            // Preserve the existing OTP page handoff.
             sessionStorage.setItem('haven_otp_email', email);
-
-            // Redirect to OTP verification page
             window.location.href = 'verify-otp.html';
 
-        } catch (err) {
-            console.error('Registration error:', err);
-            alert(err.message || 'Could not register. Please try again.');
+        } catch (error) {
+            console.error('[CMDI Registration] Registration error:', error);
+            alert(error?.message || 'Could not register. Please try again.');
+
         } finally {
-            registerBtn.disabled = false;
+            if (registerBtn) registerBtn.disabled = false;
             if (label) label.hidden = false;
             if (spinner) spinner.hidden = true;
         }
@@ -419,21 +478,23 @@ document.addEventListener('DOMContentLoaded', () => {
     /* ==========================================
        7) KEYBOARD SHORTCUTS
        ========================================== */
-    form?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
-            e.preventDefault();
+    form.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.tagName === 'INPUT') {
+            event.preventDefault();
             const inputs = [...form.querySelectorAll('input, select')];
-            const idx = inputs.indexOf(e.target);
-            if (idx > -1 && idx < inputs.length - 1) {
-                inputs[idx + 1].focus();
-            } else if (idx === inputs.length - 1) {
+            const index = inputs.indexOf(event.target);
+
+            if (index > -1 && index < inputs.length - 1) {
+                inputs[index + 1].focus();
+            } else if (index === inputs.length - 1) {
                 form.requestSubmit();
             }
         }
-        if (e.key === 'Escape' && e.target.tagName === 'INPUT') {
-            e.target.value = '';
-            clearError(e.target.id);
-            e.target.dispatchEvent(new Event('input', { bubbles: true }));
+
+        if (event.key === 'Escape' && event.target.tagName === 'INPUT') {
+            event.target.value = '';
+            clearError(event.target.id);
+            event.target.dispatchEvent(new Event('input', { bubbles: true }));
         }
     });
 
