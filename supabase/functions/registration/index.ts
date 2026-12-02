@@ -1,4 +1,5 @@
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@^2';
+import { corsHeaders as sdkCorsHeaders } from 'npm:@supabase/supabase-js@^2/cors';
 
 /* ---------- settings ---------- */
 const TOKEN_TTL_HOURS = 48;
@@ -12,10 +13,13 @@ const LOGIN_OTP_COOLDOWN_SECONDS = 60;
 const LOGIN_OTP_MAX_SENDS = 4;       // initial send + up to three resends
 const LOGIN_OTP_MAX_ATTEMPTS = 5;
 
+// Use Supabase SDK's maintained CORS allow-list so browser preflight
+// requests include every header sent by current supabase-js versions.
+// Add the custom header used by Google Apps Script intake.
 const cors = {
+    ...sdkCorsHeaders,
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-intake-secret, x-supabase-api-version, x-region',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': `${sdkCorsHeaders['Access-Control-Allow-Headers']}, x-intake-secret, x-supabase-api-version, x-region`,
 };
 
 /* ---------- shared helpers ---------- */
@@ -138,6 +142,63 @@ async function issueLink(registrationId: string): Promise<{ link: string; expire
     return { link: `${siteUrl}/verify-otp.html?token=${encodeURIComponent(token)}`, expires_at: expiresAt };
 }
 
+
+
+/* ---------- CMDI group invitation email helper ---------- */
+type GroupInvitationForEmail = {
+    email: string;
+    invitation_token: string;
+};
+
+async function sendGroupInvitationEmails(args: {
+    group_booking_id: string;
+    room_number: string;
+    group_size: number;
+    hold_expires_at: string;
+    invitations: GroupInvitationForEmail[];
+}): Promise<{ sent_count: number }> {
+    const webhookUrl = Deno.env.get('GROUP_INVITE_WEBHOOK_URL') || '';
+    const webhookSecret = Deno.env.get('GROUP_INVITE_WEBHOOK_SECRET') || '';
+    const siteUrl = (Deno.env.get('SITE_URL') || '').replace(/\/+$/, '');
+
+    if (!webhookUrl || !webhookSecret || !siteUrl) {
+        throw new Error('Group invitation email configuration is missing.');
+    }
+
+    if (!args.invitations.length) {
+        throw new Error('There are no invitations to send.');
+    }
+
+    const invitations = args.invitations.map((invite) => ({
+        to: invite.email,
+        link: `${siteUrl}/group-invitation.html?token=${encodeURIComponent(invite.invitation_token)}`,
+    }));
+
+    const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        redirect: 'follow',
+        body: JSON.stringify({
+            action: 'send_group_invitations',
+            secret: webhookSecret,
+            hotel_name: 'CMDI Hotel',
+            group_booking_id: args.group_booking_id,
+            room_number: args.room_number,
+            group_size: args.group_size,
+            hold_expires_at: args.hold_expires_at,
+            invitations,
+        }),
+    });
+
+    const result = await response.json().catch(() => null) as Record<string, unknown> | null;
+
+    if (!response.ok || !result || result.ok !== true || Number(result.sent_count) !== invitations.length) {
+        throw new Error('Google Apps Script could not send every group invitation email.');
+    }
+
+    return { sent_count: invitations.length };
+}
+
 /* ---------- request handler ---------- */
 Deno.serve(async (req: Request) => {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -227,6 +288,208 @@ Deno.serve(async (req: Request) => {
         const body = await req.json().catch(() => ({} as Record<string, unknown>));
         const action = String((body as any).action || '');
 
+
+        /* =============== GROUP BOOKING ACTIONS =============== */
+        const groupActions = new Set([
+            'create_group_booking',
+            'get_group_invitation',
+            'accept_group_invitation',
+            'decline_group_invitation',
+            'add_group_invitation',
+            'get_group_booking',
+            'confirm_group_booking',
+            'cancel_group_booking',
+            'complete_group_booking',
+        ]);
+
+        if (groupActions.has(action)) {
+            // Forward the real logged-in user's JWT to PostgREST.
+            // This is required for auth.uid() and is_login_otp_verified().
+            const authorization = req.headers.get('Authorization') || '';
+            const bearerMatch = /^Bearer\s+(.+)$/i.exec(authorization);
+            if (!bearerMatch) throw new HttpError('A signed-in CMDI session is required.', 401);
+
+            const accessToken = bearerMatch[1].trim();
+            if (!accessToken) throw new HttpError('Invalid authentication token.', 401);
+
+            const userClient = createClient(supabaseUrl, anonKey, {
+                global: {
+                    headers: { Authorization: `Bearer ${accessToken}` },
+                },
+                auth: {
+                    persistSession: false,
+                    autoRefreshToken: false,
+                    detectSessionInUrl: false,
+                },
+            });
+
+            // Verify the access token with Supabase Auth before invoking privileged RPCs.
+            const { data: authenticatedUser, error: authenticatedUserError } =
+                await userClient.auth.getUser(accessToken);
+
+            if (authenticatedUserError || !authenticatedUser?.user) {
+                throw new HttpError('Your CMDI login session is invalid or expired.', 401);
+            }
+
+            let rpcArgs: Record<string, unknown>;
+
+            switch (action) {
+                case 'create_group_booking': {
+                    const roomNumber = text((body as any).room_number, 30);
+                    const rawEmails = (body as any).invitee_emails;
+                    if (!roomNumber) throw new HttpError('A room number is required.');
+                    if (!Array.isArray(rawEmails)) throw new HttpError('Invitee emails must be an array.');
+                    const inviteeEmails = rawEmails.map((value: unknown) => text(value, 254).toLowerCase());
+                    if (inviteeEmails.length < 1 || inviteeEmails.some((email: string) => !EMAIL_RE.test(email))) {
+                        throw new HttpError('Provide at least one valid CMDI member email address.');
+                    }
+                    rpcArgs = {
+                        p_room_number: roomNumber,
+                        p_invitee_emails: inviteeEmails,
+                    };
+                    break;
+                }
+
+                case 'get_group_invitation':
+                case 'accept_group_invitation':
+                case 'decline_group_invitation': {
+                    const token = String((body as any).token || '');
+                    if (token.length < 20 || token.length > 200) throw new HttpError('Invalid invitation token.');
+                    rpcArgs = { p_token: token };
+                    break;
+                }
+
+                case 'add_group_invitation': {
+                    const groupBookingId = text((body as any).group_booking_id, 64);
+                    const inviteeEmail = text((body as any).invitee_email, 254).toLowerCase();
+                    if (!groupBookingId || !EMAIL_RE.test(inviteeEmail)) {
+                        throw new HttpError('A valid group booking ID and invitee email are required.');
+                    }
+                    rpcArgs = {
+                        p_group_booking_id: groupBookingId,
+                        p_invitee_email: inviteeEmail,
+                    };
+                    break;
+                }
+
+                case 'get_group_booking':
+                case 'confirm_group_booking':
+                case 'cancel_group_booking':
+                case 'complete_group_booking': {
+                    const groupBookingId = text((body as any).group_booking_id, 64);
+                    if (!groupBookingId) throw new HttpError('A group booking ID is required.');
+                    rpcArgs = { p_group_booking_id: groupBookingId };
+                    break;
+                }
+
+                default:
+                    throw new HttpError('Unsupported group booking action.', 400);
+            }
+
+            const { data: rpcData, error: rpcError } = await userClient.rpc(action, rpcArgs);
+            if (rpcError) {
+                console.error(`Group RPC ${action} failed:`, rpcError.message);
+                throw new HttpError(rpcError.message || 'Group booking request failed.', 400);
+            }
+
+            // Create the group and send each invitation through the existing Google Apps Script MailApp.
+            if (action === 'create_group_booking') {
+                const invitations = Array.isArray((rpcData as any)?.invitations)
+                    ? (rpcData as any).invitations as GroupInvitationForEmail[]
+                    : [];
+
+                try {
+                    const mailResult = await sendGroupInvitationEmails({
+                        group_booking_id: String((rpcData as any).group_booking_id),
+                        room_number: String((rpcData as any).room_number),
+                        group_size: Number((rpcData as any).group_size),
+                        hold_expires_at: String((rpcData as any).hold_expires_at),
+                        invitations,
+                    });
+
+                    // Do not return raw invitation tokens to the browser after successful email delivery.
+                    const safeInvitations = invitations.map((invite) => ({
+                        email: invite.email,
+                        status: 'sent',
+                    }));
+
+                    return reply({
+                        ...(rpcData as Record<string, unknown>),
+                        invitations: safeInvitations,
+                        invitations_sent: mailResult.sent_count,
+                    });
+                } catch (mailError) {
+                    // Keep the 30-minute hold active so the leader can retry or share secure links.
+                    // The invitation tokens are account-bound in the database; only the leader receives
+                    // these fallback links in this authenticated response.
+                    const siteUrl = (Deno.env.get('SITE_URL') || '').replace(/\/+$/, '');
+                    const fallbackInvitations = invitations.map((invite) => ({
+                        email: invite.email,
+                        status: 'email_failed',
+                        invitation_link: `${siteUrl}/group-invitation.html?token=${encodeURIComponent(invite.invitation_token)}`,
+                    }));
+
+                    console.error('Group invitation email delivery failed:', mailError);
+
+                    return reply({
+                        ok: true,
+                        code: 'group_created_email_failed',
+                        group_booking_id: (rpcData as any).group_booking_id,
+                        room_number: (rpcData as any).room_number,
+                        group_size: (rpcData as any).group_size,
+                        hold_expires_at: (rpcData as any).hold_expires_at,
+                        invitations: fallbackInvitations,
+                        warning: 'The group was created, but email delivery failed. The leader can share the returned invitation links manually.',
+                    }, 200);
+                }
+            }
+
+            // Send a replacement invitation through MailApp.
+            if (action === 'add_group_invitation') {
+                const groupBookingId = String((rpcData as any).group_booking_id);
+                let groupInfo: any = {};
+                const { data: groupData, error: groupError } = await userClient.rpc(
+                    'get_group_booking',
+                    { p_group_booking_id: groupBookingId },
+                );
+                if (!groupError && groupData) groupInfo = groupData;
+
+                try {
+                    await sendGroupInvitationEmails({
+                        group_booking_id: groupBookingId,
+                        room_number: String(groupInfo.room_number || ''),
+                        group_size: Number(groupInfo.group_size || 0),
+                        hold_expires_at: String((rpcData as any).expires_at || groupInfo.hold_expires_at || ''),
+                        invitations: [{
+                            email: String((rpcData as any).email),
+                            invitation_token: String((rpcData as any).invitation_token),
+                        }],
+                    });
+
+                    return reply({
+                        ok: true,
+                        code: 'invitation_sent',
+                        group_booking_id: groupBookingId,
+                        email: (rpcData as any).email,
+                    });
+                } catch (mailError) {
+                    const siteUrl = (Deno.env.get('SITE_URL') || '').replace(/\/+$/, '');
+                    console.error('Replacement invitation email delivery failed:', mailError);
+
+                    return reply({
+                        ok: true,
+                        code: 'invitation_email_failed',
+                        group_booking_id: groupBookingId,
+                        email: (rpcData as any).email,
+                        invitation_link: `${siteUrl}/group-invitation.html?token=${encodeURIComponent(String((rpcData as any).invitation_token))}`,
+                        warning: 'Email delivery failed. Share this invitation link manually with the invited CMDI member.',
+                    }, 200);
+                }
+            }
+
+            return reply(rpcData);
+        }
+
         /* =============== INTAKE: GOOGLE APPS SCRIPT =============== */
         if (action === 'intake') {
             const suppliedSecret = req.headers.get('x-intake-secret') || '';
@@ -249,7 +512,7 @@ Deno.serve(async (req: Request) => {
                 ? (body as any).details
                 : {};
             const details: Record<string, string> = {};
-            for (const key of ['institution', 'branch', 'unit', 'address', 'sex', 'check_in', 'reg_id']) {
+            for (const key of ['institution', 'branch', 'unit', 'address', 'sex', 'check_in']) {
                 if (rawDetails[key] != null && String(rawDetails[key]).trim() !== '') {
                     details[key] = text(rawDetails[key], 300);
                 }
@@ -603,7 +866,6 @@ Deno.serve(async (req: Request) => {
                 : ['female', 'f', 'woman'].includes(sexRaw)
                     ? 'Female'
                     : null;
-            const numericId = /(\d+)$/.exec(details.reg_id || '');
 
             const wanted: Record<string, unknown> = {
                 full_name: reg.full_name,
@@ -614,15 +876,30 @@ Deno.serve(async (req: Request) => {
                 address: details.address || null,
                 gender,
                 check_in: /^\d{4}-\d{2}-\d{2}$/.test(details.check_in || '') ? details.check_in : null,
-                reg_id: details.reg_id || null,
-                guest_id: numericId ? `TR-${numericId[1].padStart(4, '0')}` : `TR-${Date.now()}`,
-            };
+};
 
             const { data: current, error: currentError } = await admin.from('profiles')
                 .select('*')
                 .eq('id', verified.user.id)
                 .maybeSingle();
             if (currentError) throw new HttpError('Could not load the client profile.', 500);
+
+            // Do not silently assign a Guest ID to a pre-existing incomplete
+            // account (for example, the unresolved Clark CMDI-email profile).
+            // Reconcile such accounts separately before allowing registration.
+            if (current && String(current.role || '').toLowerCase() !== 'client') {
+                console.error('Registration email belongs to a non-Client profile:', {
+                    profile_id: current.id,
+                    role: current.role,
+                });
+                return fail('profile_role_conflict');
+            }
+            if (current && !String(current.guest_id || '').trim()) {
+                console.error('Pre-existing Client profile has no Guest ID; manual reconciliation required:', {
+                    profile_id: current.id,
+                });
+                return fail('profile_guest_id_missing');
+            }
 
             const profile: Record<string, unknown> = { id: verified.user.id };
             for (const [key, value] of Object.entries(wanted)) {
@@ -632,13 +909,35 @@ Deno.serve(async (req: Request) => {
                 }
             }
             profile.registration_id = reg.id;
-            profile.registration_status = 'verified';
 
-            const { error: profileError } = await admin.from('profiles')
-                .upsert(profile, { onConflict: 'id' });
-            if (profileError) {
-                console.error('profile upsert failed:', profileError.message);
+            const { data: savedProfile, error: profileError } = await admin.from('profiles')
+                .upsert(profile, { onConflict: 'id' })
+                .select('id, role, guest_id, registration_id')
+                .single();
+            if (profileError || !savedProfile) {
+                console.error('profile upsert failed:', profileError?.message || 'No profile returned.');
                 return fail('profile_failed');
+            }
+
+            // New profiles receive their Guest ID from the database BEFORE INSERT
+            // trigger. Existing profiles must already have a valid Guest ID.
+            if (
+                String(savedProfile.role || '').toLowerCase() !== 'client' ||
+                !String(savedProfile.guest_id || '').trim()
+            ) {
+                console.error('Registration profile has no valid Client Guest ID:', {
+                    profile_id: savedProfile.id,
+                    role: savedProfile.role,
+                    has_guest_id: !!savedProfile.guest_id,
+                });
+                return fail('guest_id_missing');
+            }
+
+            const { error: profileStatusError } = await admin.from('profiles')
+                .update({ registration_status: 'verified' })
+                .eq('id', verified.user.id);
+            if (profileStatusError) {
+                throw new HttpError('Guest ID was confirmed, but registration status could not be updated.', 500);
             }
 
             // Record this exact OTP-verified session so the RLS OTP gate allows it.
