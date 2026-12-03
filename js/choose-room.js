@@ -61,8 +61,14 @@
     const replacementMessage = document.getElementById('replacementMessage');
 
     const EDGE_FUNCTION = 'dynamic-responder';
-    const ACTIVE_GROUP_KEY = 'cmdi_active_group_booking_id';
-    const GENDER_LABEL = { male: 'Men', female: 'Women' };
+const ACTIVE_GROUP_KEY = 'cmdi_active_group_booking_id';
+
+// USER-SPECIFIC GROUP STORAGE HELPER
+function getActiveGroupStorageKey(userId) {
+    return `${ACTIVE_GROUP_KEY}:${userId}`;
+}
+
+const GENDER_LABEL = { male: 'Men', female: 'Women' };
     // CMDI Hotel has accommodation rooms on Floors 2 and 3 only.
     const ALLOWED_ROOM_FLOORS = new Set([2, 3]);
     const isSupportedRoom = room => ALLOWED_ROOM_FLOORS.has(Number(room?.floor));
@@ -1791,6 +1797,40 @@
             }
         }
     });
+
+    function getSavedGroupReference(userId) {
+    try {
+        const key = getActiveGroupStorageKey(userId);
+        return sessionStorage.getItem(key);
+    } catch (error) {
+        console.warn('Could not read saved group:', error);
+        return null;
+    }
+}
+
+function saveGroupReference(userId, groupId) {
+    try {
+        sessionStorage.setItem(
+            getActiveGroupStorageKey(userId),
+            groupId
+        );
+    } catch (error) {
+        console.warn('Could not save group:', error);
+    }
+}
+
+function clearUserGroupReference(userId) {
+    try {
+        sessionStorage.removeItem(
+            getActiveGroupStorageKey(userId)
+        );
+
+        // Remove legacy unscoped reference.
+        sessionStorage.removeItem(ACTIVE_GROUP_KEY);
+    } catch (error) {
+        console.warn('Could not clear group reference:', error);
+    }
+}
 
     confirmGroupBtn.addEventListener('click', confirmGroup);
     cancelGroupBtn.addEventListener('click', cancelGroup);
